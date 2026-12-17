@@ -1,0 +1,28 @@
+Engine / Version: Stormphranj 0.9.1
+Original Internet Source:
+- Upstream Repository: https://github.com/Ciekce/Stormphranj (commits a8bf068c9b88 "add shatranj bench (#9)" through 045ec5d7bdaa "update readme", 2024-10-29 to 2025-01-01, version.txt: 0.9.1)
+- Author: Ciekce (Conor Anstey)
+- License: GNU General Public License v3.0 (GPL-3.0; LICENSE file present)
+- Notes: Upstream repo has no git release tags; superseded by `Ciekce/oranj`. Local Makefile sets `PGO = off`.
+
+NNUE Weights:
+- Applicable: Yes (embedded via incbin at compile time; EvalFile default <internal>)
+- Filename: src/eval/net008.nnue (197,504 bytes)
+- SHA256: B01A25610E804CB6291FC503EFFCED7DCD093A3845D34A09F33D3F52600B38B9 (identical to Oranj 0.1.2 `spj_net008.nnue`)
+- Obtain From: Committed directly in https://github.com/Ciekce/Stormphranj/blob/a8bf068c9b88/src/eval/net008.nnue
+- Local Archive Copy: C:\Users\ckbao\Downloads\CSRL\Sources\Stormphranj-0.9.1\src\eval\net008.nnue
+
+128 MB Hash Support:
+- Verified Mechanism: UCI option `Hash` (type spin, default 128, min 1, max 131072 MiB) in `src/ttable.h` (`DefaultTtSize = 128`, `TtSizeRange{1, 131072}`) and `src/ttable.cpp`.
+- Patch Applied for Hash: None needed (natively defaults to 128 MB and honors `setoption name Hash value 128`).
+
+Code Review Findings & Patches Applied:
+- Patched `src/position/position.h` (line 373): changed `if (halfmove >= 100)` back to `if (halfmove >= 140)` to restore Shatranj 70-move rule compliance (matching upstream commit 528d5dda9190; local copy had previously been downgraded to 100).
+- Verified clean (no patch needed):
+  - Stalemate (`-ScoreMate + ply` on 0 legal moves), bare king / counter-baring (`isBareKingWin()` + KK draw), stdin EOF / `quit` clean exit, stdout flushing (`std::endl`).
+  - Build verification: Test-built with `make EXE=spj-test` (using copied `src/eval/net008.nnue`), verified EOF exit, `Hash=128`, stalemate (`bestmove g3f2`), `halfmove=110` non-draw, and `halfmove=140` draw (`score cp 0`); cleaned all `.nnue`/`.exe` artifacts afterward.
+- Untouched items:
+  - FEN/UCI move notation uses `b`/`q` and `q` promotion; eval scaling `(200 - pos.halfmove())` left untouched per `patches.txt`.
+
+User Help Needed:
+- Sync the 70-move rule patch (`src/position/position.h`) to `C:\Users\ckbao\Downloads\CSRL\Sources\Stormphranj-0.9.1\` and rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Stormphranj\Stormphranj-091.exe`.

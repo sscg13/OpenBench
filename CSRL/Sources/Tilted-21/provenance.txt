@@ -1,0 +1,26 @@
+Engine/Version:
+Tilted 21 (Shatranj engine)
+
+Original Internet Source:
+- Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+
+NNUE Weights:
+N/A (classical hand-crafted evaluation)
+
+128 MB Hash Support:
+FIXED 128 MiB HARDCODED TT (UCI `Hash` OPTION MISSING / `setoption` IGNORED).
+- `STiltedSearchEval.cpp` hardcodes `TTentry ttable[4194304];` (`sizeof(TTentry) == 32` bytes -> `4,194,304 * 32 = 134,217,728` bytes = 128 MiB) and indexes via `% 4194304`.
+- `STiltedDriver.cpp` does NOT advertise `option name Hash`, ignores `setoption` (`continue`), and `ucinewgame` only clears `i < 0xFFFFF` (1,048,575 entries = 1/4 of the table).
+- Live test on `Tilted-Archive/Tilted-21.exe` (`uci / setoption name Hash value 128 / isready / position startpos / go depth 3 / quit`) runs using the fixed 128 MiB table (`bestmove b1c3`).
+
+All Patches Applied (historically in CSRL/Sources):
+- Clean stdin EOF termination (`std::getline` + `\r` strip) and flushed UCI output (`std::endl`).
+- `STiltedMoveGen.cpp`: `'f'`/`'F'` promotion mapping in `sendMove()`; `readFen()` FEN + `zobristHashPosition()` + `currentHalfMoves[0]` + trailing `moves ...` parsing.
+- `STiltedSearchEval.cpp` & `STiltedMoveGen.cpp`: `std::chrono::steady_clock` replacing detached timing thread; `kingBare()` bare-king rules; `bestMove == 0` -> `bestmove 0000` fallback; `tTime`/`tDepth` clamping.
+
+Newly Added in This Audit:
+None applied yet (prepared patch script at `C:\Users\ckbao\.gemini\antigravity\brain\79292b4b-aa4b-41f2-8e33-e5788de45eaa\scratch\patch_tilted.py` was blocked on unsandboxed command permission timeout).
+
+User Help Needed:
+Approve/run dynamic `Hash` UCI option patch (`option name Hash type spin default 128 min 1 max 2048`, `setoption name Hash value <MB>` resizing via `std::vector<TTentry>`, and full `ttSize` clear in `ucinewgame`) and rebuild `Tilted-21.exe` into `C:\Users\ckbao\Downloads\CSRL\Engines\Tilted-Archive\` with `g++ -O3 -static` if dynamic `Hash` resizing or full `ucinewgame` clearing is desired (or use as-is for fixed 128 MiB when runner ignores missing `Hash` option).

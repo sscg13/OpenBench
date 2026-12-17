@@ -1,0 +1,46 @@
+Engine / Version
+----------------
+Sjaak r468 (`Sjaak-468`, `$Rev: 463 $` inside `src/xboard.c`, `SVNVERSION = "468"` in `CMakeLists.txt`)
+- Corresponding binary: `C:\Users\ckbao\Downloads\CSRL\Engines\Sjaak468\Sjaak-468.exe` (paired with `variants.txt`)
+
+Original Internet Source
+------------------------
+- Homepage / Downloads:
+  - http://www.eglebbk.dds.nl/program/chess-index.html
+  - http://www.eglebbk.dds.nl/program/chess-download.html
+- Exact Source Archive Used:
+  - `sjaak-468-ja.zip` (`src/Sjaak/`, archived via Kirill Kryukov's Jim Ablett mirror `https://calc.biokirr.com/chess/engines/Jim-Ablett/`)
+  - Archive SHA256: `6156F2754021D724602724ACB5AD79428808A0CCF1308B9D3A54E04B47DB856F`
+- Author: Evert Glebbeek (`eglebbk@dds.nl`)
+- License: GNU General Public License v3.0 (`COPYING`).
+
+NNUE Weights
+------------
+- N/A (classical / handcrafted evaluation only).
+
+128 MB Hash Support
+-------------------
+- XBoard `feature memory=1` / `memory <MB>`.
+- Upstream `set_transposition_table_size()` (`src/rules/game.c`) already rounds `nelem` down to a power of two (`hash_size = 4,194,304` * 24 B = 96 MiB TT + 1 MiB eval table; measured `115.5 MB` private mem at `memory 128`).
+- Patches Applied (`src/xboard.c`, `src/rules/game.c`, §1e / §1d):
+  - Parsed `memory` into `uint64_t memory_size` instead of 32-bit `unsigned long int` (avoids overflow at >= 4096 MB on Windows LLP64) and added a `nelem >= 16` floor.
+
+Code Review Findings & Patches Applied
+--------------------------------------
+Patches applied on 2026-12-17 strictly within `patches.txt` §1a–§1e:
+1. `CMakeLists.txt` (§1a): Updated `cmake_minimum_required(VERSION 3.5...3.10 FATAL_ERROR)`, guarded `-fast` away from GCC (`NOT CMAKE_C_COMPILER_ID MATCHES "GNU"`), and guarded `target_link_libraries("libsjaak" ${M_LIB})` when `M_LIB` is absent on Windows.
+2. `include/variants.h`, `src/variants.c`, `src/xboard.c` (§1b): Upstream `r468` only implemented `create_shatranj_game()` using `F`/`E` piece letters and `'f'` pawn promotions (`rnekfenr/.../RNEKFENR`), causing `telluser Error: unknown piece type 'b'` on standard XBoard Shatranj FENs and emitting `a7a8f`. Added `create_xboard_shatranj_game()` (`Q`/`B` pieces, `rnbkqbnr/.../RNBKQBNR w - -`, `'q'` promotions, preserving `r468`'s exact PST/material values `150/500/200/320/100`) and wired `variant shatranj` in `xboard.c` to it (matching upstream `r524`). Fixed `ARCHSTR` in `xboard.c` for `_WIN64` / `__x86_64__`.
+3. `include/game.h`, `src/rules/game.c`, `src/variants.c`, `src/computer/computer.c`, `src/search/alphabeta.c`, `src/eval/evaluate.c`, `src/xboard.c` (§1c):
+   - Widened `int8_t *fifty_counter;` -> `int16_t *` in `game.h` (fixes signed overflow above halfmove `127`) and added `fifty_limit` / `fifty_scale_limit` (`140` / `120` in Shatranj).
+   - Fixed `setup_fen_position()` (`src/rules/game.c`) failing to advance past `'-'` in the EP field (`if (*s == '-') while(*s && (*s != ' ')) s++;`) and zero-initialized `n`, which previously caused `sscanf` on `'-'` to reset `fifty_counter[0]` to `0` on 6-field FENs.
+   - Updated `computer_play()`, `legal_draw()`, TT horizon cutoff (`< fifty_scale_limit`), `evaluate.c` scaling (clamped `rem >= 0` so high halfmoves never flip eval sign), and XBoard result string (`1/2-1/2 {Draw by 70 move rule}\n`).
+4. `src/computer/computer.c` (§1c): Before declaring an immediate root bare-king loss (`score_bare_kings`), check whether a legal move immediately bares the enemy king (counter-baring draw).
+5. `src/xboard.c`, `src/rules/movegen.c`, `src/variants.c` (§1d):
+   - Exited cleanly on stdin `EOF` inside the XBoard `pause` loop.
+   - Fixed `square < 128` out-of-bounds loop writes on `leapers[MAX_LEAPER_TYPES][64]` / `reverse_leapers[...][64]` (`set_leaper_mask` -> `square < 64`).
+   - Fixed `char ss[4]` 5-byte stack write in `add_piece_to_game()` (`char ss[8]`, bounded copy).
+
+Live Verification
+-----------------
+- Compiled cleanly with CMake + MSYS2 MinGW GCC 15.1.0 (`-O3 -msse4.2 -static`) in a temporary out-of-source build directory (zero build artifacts left in this folder).
+- Verified XBoard `variant shatranj`, `memory 128` (`115.5 MB`), `rnbkqbnr/...` startpos, `a7a8q` promotion, playable `hm=102`/`128`/`139`, `hm=140` -> `1/2-1/2 {Draw by 70 move rule}`, stalemate (`1-0`), bare-king loss (`0-1`), counter-bare capture (`e1e2`), clean `quit`/`EOF` (`rc=0`), and zero stray processes.

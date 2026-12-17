@@ -1,0 +1,175 @@
+CSRL Engine Source Patch Policy (patches.txt)
+=============================================
+
+Purpose
+-------
+CSRL aims to measure the historical playing strength of Shatranj engines
+accurately while running them reliably in automated, unattended tournaments
+under fastshatranj / cutechess-cli.
+
+Source patches in CSRL/Sources/ exist ONLY to make engines build, follow
+protocol, obey Shatranj rules, and finish games cleanly without crashing,
+hanging, leaking zombie processes, or falsely losing on time.
+
+Core Rule:
+  Fix infrastructure, protocol, crashes, hangs, rule bugs, and technical
+  time-control bugs; NEVER alter playing strength, search heuristics, or
+  evaluation identity.
+
+
+1. ALLOWED PATCHES
+------------------
+Changes in the following categories are allowed:
+
+a) Build & Toolchain Compatibility
+   - Fixing compiler errors, missing headers, obsolete platform/GUI couplings,
+     or build configurations needed to compile cleanly on current toolchains.
+   - Adding a headless UCI or XBoard console wrapper when an engine was
+     previously coupled to a GUI (e.g., ChessV.UCI in ChessV2.2-Source).
+
+b) Protocol & I/O Compliance
+   - Implementing or fixing UCI / XBoard (CECP) handshake and command parsing
+     (uci, isready, position, setboard, new, ping, variant, quit, EOF).
+   - Ensuring stdout flushing, Windows overlapped named-pipe compatibility, and
+     clean instant exit on `quit` or stdin EOF (preventing zombie processes).
+   - Translating Shatranj piece letters and move/FEN dialects between the match
+     runner and the engine (e.g., Ferz `f`/`q`, Alfil `e`/`a`, CSRL `B`/`Q` <->
+     `E`/`G`, promotion suffixes).
+
+c) Shatranj Rule & Legal-Move Correctness
+   - Fixing broken Shatranj rule enforcement so engines agree with CSRL rules:
+     - Stalemate is a win for the side delivering stalemate (loss for the side
+       to move).
+     - 70-move rule (140 half-moves without capture or pawn push), including
+       integer/char counter overflows.
+     - Bare-king rules (allowing legal counter-baring captures; not emitting
+       false draws/wins/losses).
+   - Fixing illegal-move generation, corrupted check/pin/discovered-check
+     detection, or broken repetition/50-move draw counters (e.g., false 2-fold
+     repetition claims or Ferz/Alfil check-detection bugs).
+
+d) Crashes, Memory Safety, & Hangs
+   - Fixing buffer overflows, out-of-bounds indexing, printf format/SIGSEGV bugs,
+     NULL-pointer dereferences, undefined behavior, detached-thread teardown
+     crashes, and blocking stdin calls (`scanf`/`getchar`) or infinite loops.
+
+e) Broken Time-Control Handling (Anti-Flagging Only)
+   - Fixing clock-unit conversions, integer truncation to 0 at fast TCs,
+     signed overflows, monotonic clock usage, `level MM:SS` parsing, or overly
+     infrequent node-based clock checks that cause technical timeouts.
+   - Adding a conservative `MoveOverhead` option where protocol/pipe latency
+     would otherwise forfeit games.
+
+f) Broken Score / Mate / PV Reporting
+   - Fixing corrupted mate/stalemate score declarations, uninitialized/stale PV
+     entries on TT cutoffs, or invalid move formatting in search output.
+
+
+2. DISALLOWED PATCHES
+---------------------
+Changes in the following categories are NOT allowed (they compromise historical
+rating validity):
+
+a) Evaluation Changes
+   - Changing piece values, piece-square tables (PSTs), mobility, king safety,
+     pawn/ferz/alfil heuristics, endgame scaling, or NNUE networks/weights.
+
+b) Search & Pruning Modifications for Strength
+   - Adding, removing, or retuning search algorithms or heuristics (LMR, null
+     move pruning, futility/razoring/RFP, SEE thresholds, aspiration windows,
+     extensions, move ordering, killer/history tables, quiescence search logic)
+     EXCEPT strictly to fix a crash, memory corruption, hang, or illegal-move/
+     check-detection bug.
+
+c) Time-Management Strength Tuning
+   - Rewriting or tuning an engine's normal time-allocation formulas or move-
+     time multipliers to spend time more effectively and gain Elo. (Only fix
+     broken clocks, truncation bugs, polling starvation, or I/O overhead.)
+
+d) Algorithmic Upgrades & Backports
+   - Backporting search/eval improvements from newer versions of an engine
+     family into older archived releases.
+   - Upgrading TT replacement strategies, adding multi-threading/SMP, or
+     modifying NNUE evaluation math for strength or speedups that alter node
+     behavior beyond build/bug fixes.
+
+
+3. GRAY-AREA & REVIEW STANDARD
+------------------------------
+Some correctness fixes (such as fixing broken check detection, illegal-move
+pruning, or 2-fold repetition bugs) inevitably affect the search tree. These
+are permitted ONLY when:
+  1. They fix an objective bug (crash, hang, illegal move, wrong game rule,
+     false mate/draw claim, or broken clock/protocol), NOT low playing quality.
+  2. The patch is minimal and does not redesign surrounding search or eval.
+  3. The failure mode and affected files are documented.
+
+
+4. ENGINE ARCHIVE NOTES (AS OF 2026-12-15)
+------------------------------------------
+Each subdirectory under CSRL/Sources/ now includes its own `provenance.txt`
+with upstream URL, NNUE sources (if applicable), 128 MB hash status, all
+applied patches, and pending build/sync actions.
+
+Patched in OpenBench/CSRL/Sources/ (protocol, rule, crash, hang, hash, & TC):
+  - ChessV2.2-Source:
+      Added headless ChessV.UCI with overlapped pipe I/O and UCI `Hash`
+      (default 64, min 1, max 2048; verified 128 MB); Shatranj stalemate = loss
+      & 140-ply rule; fixed 2-fold repetition draw bug, Move50Rule off-by-one,
+      DescribeMove promotion formatting, stale PV / TT resets, monotonic
+      Stopwatch, volatile abortSearch, and SuppressDoEvents.
+  - dabbaba_150a_ja, dabbaba_262_ja, dabbaba-418-ja, dabbaba-567-ja, dabbaba-652-ja:
+      Fixed Ferz/Alfil check, pin, and discovered-check detection;
+      gen_moves_ply_zero & compaction; Shatranj stalemate = win; `'f'/'e'/'a'`
+      FEN and single lowercase `'q'` promotion; `draw50` unsigned char;
+      memory/printf/NULL crashes; blocking `scanf`/`getchar`; XBoard `ping`,
+      `setboard`, `reuse=1`, `quit`/EOF; fast-TC centisecond/polling limits;
+      and in 262..652 added `resize_hash(int mb)` + XBoard `feature memory=1`
+      / `memory <MB>` (preserving each version's `dabbaba.ini`).
+  - Tilted-17 .. Tilted-29:
+      Fixed instant EOF exit, flushed UCI I/O, DFR FEN handling, bare-king
+      counter-baring, `'f'` promotions, `steady_clock` replacing detached
+      timing thread, and bounds/UB issues. (`Tilted-21..29` allocate 128 MiB
+      internally but ignore `setoption` and `Tilted-29` advertises `Hash`
+      `min 32 max 32`; `patch_tilted.py` is prepared to add resizable 128 MB
+      `Hash` support pending approval/rebuild.)
+  - Fairy-Stockfish-011226 & Shatranj-Stockfish-012018, 012918, 042319:
+      Raised default `Hash` to 128 (`max >= 1048576`); restored 70-move rule
+      (140 half-moves: `v->nMoveRule = 70` in Fairy-Stockfish, `rule50 > 139`
+      in Shatranj-Stockfish, replacing earlier 50-move WinBoard edits).
+  - Oranj-0.1.2 & Stormphranj-0.7.0, 0.8.0, 0.9.1:
+      Natively support 128 MB `Hash` (default 128, max 131072); restored
+      70-move rule (`halfmove >= 140`, replacing earlier `>= 100` edits).
+      NNUE networks are stored outside this repo.
+  - Prolix-112223 .. Prolix-010426:
+      Added stdin EOF exit (`!getline`) in UCI/XBoard/main, XBoard `quit`, and
+      stdout flushing; restored/enabled 70-move draw (`>= 140`), fixed 3-digit
+      `parseFEN()` halfmoves, and removed 7-bit halfmove bitmasks; added
+      `Hash` `sum >= 1` guard (`050924+`, noting `112223..022924` use fixed
+      128 MiB TT with no `Hash` option), `112223` `go` scan bounds guard, and
+      `102225`/`010426` `hastime` + `>= 1 ms` TC guard. NNUE networks stored
+      outside this repo.
+  - ShaMax-4.8S:
+      Fetched exact tag `4.8S` from `fairymax.git` (`-DSHATRANJ`). Fixed GCC 15
+      K&R `D()` signature & `post` format cast; set `Fifty >= 140` (70-move
+      draw + 140-ply rep window) under `#ifdef SHATRANJ` and `edit` reset;
+      guarded `!(z&S)` bare-king cutoff against root `move a8a8`; fixed `edit`
+      `w[p]` bounds, `PrintVariants` (`inifile`/`int ch`), `LoadGame` `int ch`,
+      stdin EOF `exit(0)`, CRLF `line[4]`, `Clear Hash`, `memory` 64-bit math
+      & bounds (`128 MB` rounds to `96 MiB`), fractional `st`/`level`, and
+      signed `tlim < 0` / `GetTickCount()` hang guard.
+  - Sjaak-468, Sjaak-524 & SjaakII-1.0.0, 1.3.0, 1.4.1 (replaced 1.2.1 & 1.3.1a):
+      Fetched exact upstream release archives (`eglebbk.dds.nl` & `sjaak-468-ja.zip`).
+      Sjaak II: Added power-of-two rounding to UCI `setoption name Hash` (plus
+      missing `set_transposition_table_size` in `1.0.0` & 64-bit `memory` in
+      XBoard), aligning `Hash=128` to `4,194,304` entries (`96 MiB` TT + `2 MiB`
+      eval); fixed UCI `go` `my_colour` White clock bug; widened `fifty_counter` /
+      `fifty_limit` / `fifty_scale_limit` to `int16_t` and set Shatranj
+      70-move rule (`140` plies); guarded UCI terminal/bare-king `bestmove`
+      (`bestmove 0000` on 0 legal moves); updated CMake >= 3.5 compatibility.
+      Sjaak 1.x (468, 524): Added `create_xboard_shatranj_game()` (`Q`/`B` FEN
+      and `'q'` promotion) to `468`, fixed FEN EP `'-'` skipping bug that zeroed
+      `fifty_counter[0]`, widened `fifty_counter` to `int16_t` with `140`-ply
+      70-move rule & clamped eval scaling, added root counter-baring capture check,
+      64-bit XBoard `memory`, `pause` EOF exit, fixed `movegen.c`/`variants.c` OOB
+      writes, and updated CMake for MinGW GCC.

@@ -1,0 +1,46 @@
+Engine / Version: ShaMax 4.8S (`fairymax.c` `VERSION "4.8S"` compiled with `-DSHATRANJ`, using `fmax.ini` `version 4.8(w)`)
+Original Internet Source:
+- Upstream Repository: http://hgm.nubati.net/git/fairymax.git (redirects to https://hgm.nubati.net/git/fairymax.git/; web UI: http://hgm.nubati.net/cgi-bin/gitweb.cgi?p=fairymax.git)
+- Exact Tag / Commit: Tag `4.8S` (`a9a64259112f5f7a05ff03b2226a18ae4df1e254`, 2013-04-26); last commit touching `fairymax.c` in `4.8S` is `728c69e5f456df46ddb7391c7f02be3145ace80d` (2013-02-26, "Fix promotion value Shatranj / Courier / Makruk"), matching the `2013-02-26` `ShaMax.exe` binary in `C:\Users\ckbao\Downloads\CSRL\Engines\Fairy-Max\ShaMax.exe` (32-bit x86 PE, `feature myname="ShaMax 4.8S"`).
+- `fmax.ini` & Diff vs Fairy-Max 5.0:
+  - `C:\Users\ckbao\Downloads\CSRL\Engines\Fairy-Max\fmax.ini` (`2014-10-22`) is byte-for-byte identical to upstream tag `4.8V`'s `data/fmax.ini`; its `Game: shatranj` section is identical to `4.8S`'s `data/fmax.ini`.
+  - Later Fairy-Max (`5.0b` / `master` commit `de2556f`) expanded `S=256` (up to 16 ranks), analyze mode with `Input()` polling, table-driven promotion, persistent hash, in-tree repetition detection, `Claim draw after` spin option (`4.8U`), bare-king corner painting/hash clearing (`4.8U`/`5.0a`), and `t3` cold-turkey timeout (`de2556f`). None of those post-`4.8S` search/eval/feature changes were backported here per `patches.txt`.
+- Author: H.G. Muller
+- License: Permissive free software license (`copyright` and `fairymax.c` header: "Fairy-Max 4.8 is free software, and you have my permission do with it whatever you want, whether it is commercial or not.")
+
+NNUE Weights:
+- N/A (classical hand-crafted evaluation; piece values and move tables loaded from `fmax.ini`).
+
+128 MB Hash Support:
+- Verified Mechanism: XBoard `feature memory=1` and `memory <MB>` command (`fairymax.c`), plus optional CLI power-of-2 shift argument (`argv[1]`). `-DSHATRANJ` does not alter hash sizing or `memory` handling.
+- Entry Size & Rounding: `sizeof(struct _) == 12` bytes (`int K, V; char X, Y, D, F;`), indexed by power-of-2 mask `U`. Default `U = (1<<23) - 1` (`8,388,608` entries = 96 MiB). On `memory 128`, `128*1024*1024/12 = 11,184,810` entries rounds down to the largest power of 2 that fits within 128 MiB (`2^23` entries, `mask = 0x7FFFFF` = 96 MiB, since `2^24 * 12 = 192 MiB > 128 MiB`).
+- Safety Fixes Applied for Hash:
+  - In `memory`: computed `(long long)mem * 1024 * 1024 / 12` to avoid 32-bit `int` overflow, clamped `entries >= 1` (`<= 0x7FFFFFFFLL`) to prevent an infinite loop when `mem < 0`, and checked `calloc` for `NULL` before replacing `A`.
+  - In `option Clear Hash`: fixed `A[i].K = A[i].D = 0;` (upstream `4.8S` wrote `A->K = 0;`, which only cleared entry `0`).
+
+Code Review Findings & Patches Applied (`fairymax.c`):
+- Build & Toolchain Compatibility:
+  - Converted `D(k,q,l,e,E,z,n)` from K&R implicit-`int` definition to ANSI prototype `int D(int k, int q, int l, int e, int E, int z, int n)` so `gcc -O2 -DSHATRANJ` compiles cleanly on GCC 15 (`-Wimplicit-int` error otherwise).
+  - Cast `(int)((unsigned)(GetTickCount()-Ticks)/10)` in `post` PV timing output to eliminate `-Wformat` mismatch on `DWORD GetTickCount()`.
+- Shatranj Rules & Move/Setup Correctness:
+  - 70-Move Rule (`PrintResult`): Under `#ifdef SHATRANJ`, changed draw threshold from `Fifty >= 100` (`"1/2-1/2 {Draw by fifty move rule}"`) to `Fifty >= 140` (`"1/2-1/2 {Draw by seventy move rule}"`), and aligned the repetition scan limit in `PrintResult` to `140` plies (`j <= 140 && j <= HistPtr`). Verified `ShaMax.exe` previously claimed `"Draw by fifty move rule"` at 100 half-moves.
+  - Bare-King Root Bug (`D`): Guarded `SHAMAX( if(!(z&S)&&pl[k]<=1&pl[16-k]>1)m=I-1; )` so the bare-king cutoff only fires inside the search tree (`!(z&S)`) and not at the root (`z = LL|S`), preventing `ShaMax` from leaving `X=0, Y=0` and outputting illegal `move a8a8` when started from an `edit` position with an already-bare opponent king and opponent to move.
+  - `edit` Array Bounds & State Reset: Fixed `w[p+color] == -1` out-of-bounds read on `w[16]` when `color == BLACK` (`w[p] == -1`), and reset `Fifty = 0` at the end of `edit`.
+  - Already Working (Verified): Stalemate is scored as loss (`FMAX(...)` compiled out under `-DSHATRANJ`, returning `-I+1` and `"1-0 {White mates}"` / `"0-1 {Black mates}"`); counter-baring is allowed and properly emits `"1/2-1/2 {Insufficient mating material}"`; promotion in `Game: shatranj` promotes to Ferz (`q` on output, accepts both `q` and `f` on input).
+- Protocol & EOF / I/O Safety:
+  - `PrintVariants`: opened `inifile` instead of hardcoded `INI_FILE` and used `int ch` for `fgetc(f)` EOF checks (matching `LoadGame` `int ch` fix so EOF cannot hang on unsigned-char platforms).
+  - Stdin EOF exit: changed main loop `!fgets(...)` exit code from `1` to `0` (`edit` loop already breaks cleanly to main loop on EOF); `quit` exits `0`; `fflush(stdout)` runs at the top of every main-loop iteration and after every `post` PV line.
+  - CRLF move suffix: stripped `'\r'` as well as `'\n'` on `line[4]` when parsing input moves.
+  - `setboard=0 xedit=1 ping=1`: native XBoard `edit` mode and `reuse=1` (XBoard v2 default) verified.
+- Fast Time-Control & Clock Fixes:
+  - `st` parsing: changed `sscanf(line, "st %d", &MaxTime)` to `sscanf(line, "st %lf", &sec_f)` (`>= 1 ms`) so fractional `st` (e.g. `st 0.2`) is not truncated to `0 ms` / 1-ply move.
+  - `level` parsing: parsed `level %d %d:%lf %lf` and `level %d %lf %lf` with `double` seconds/increment so fractional increments (e.g. `level 0 0:10 0.1`) are preserved in ms.
+  - Signed/Unsigned `GetTickCount()` Hang Fix: Clamped `if (tlim < 0) tlim = 0;` in `main()` and used `(int)(GetTickCount() - (unsigned)Ticks) < tlim` in `D()` — previously, any negative `tlim` (e.g. `TimeLeft <= 0` from `time 0` or clock overrun) converted to `unsigned long` (`~4.29e9`) against `DWORD GetTickCount()`, hanging the engine up to `MaxDepth = 30`.
+- Build & Live Verification:
+  - Test-compiled `fairymax.c` cleanly in a temporary directory with `gcc -O2 -DSHATRANJ` (exit code 0; zero `.o`/`.exe` artifacts left in `ShaMax-4.8S/`).
+  - Live-tested `memory 128`, fractional `st 0.2` (depth 6 search, 33,640 nodes), `level 0 0:10 0.1` + `time 0` (instant move, no hang), `option Clear Hash`, `memory -5`, stdin EOF (`EXIT: 0`), stalemate (`1-0 {White mates}`), counter-baring (`move b3a4`, `1/2-1/2 {Insufficient mating material}`), bare-king root (`move a4b4`, no `move a8a8`), and 70-move rule (no draw at 138/139 plies, `"1/2-1/2 {Draw by seventy move rule}"` at ply 140), with 0 stray processes left behind.
+- Untouched Items:
+  - Search heuristics, evaluation, piece values, `tlim` time-allocation formula, and `data/fmax.ini` untouched per `patches.txt`.
+
+User Help Needed:
+- Rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Fairy-Max\ShaMax.exe` from `C:\Users\ckbao\Downloads\OpenBench\CSRL\Sources\ShaMax-4.8S\fairymax.c` (`gcc -O2 -DSHATRANJ fairymax.c -o ShaMax.exe`). `ShaMax.exe` expects `fmax.ini` in its working directory; `C:\Users\ckbao\Downloads\CSRL\Engines\Fairy-Max\fmax.ini` may be kept as-is (its `Game: shatranj` definition is identical to `data\fmax.ini`).

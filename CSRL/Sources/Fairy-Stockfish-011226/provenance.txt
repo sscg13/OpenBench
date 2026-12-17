@@ -1,0 +1,70 @@
+Engine / Version
+----------------
+Fairy-Stockfish 01/12/26
+- `src/misc.cpp` sets `Version = "01/12/26 (+shatranj-2859a2411c29)"`
+- Corresponding binaries in `C:\Users\ckbao\Downloads\CSRL\Engines\Fairy-Stockfish\`:
+  - `FSF-011226-HCE.exe` (`id name Fairy-Stockfish 01/12/26 HCE`)
+  - `FSF-011226-2859a2411c29.exe` (`id name Fairy-Stockfish 01/12/26 (+shatranj-2859a2411c29)`)
+  - `FSF-011226-27f6cf35e3fc.exe` (`id name Fairy-Stockfish 01/12/26 (+shatranj-27f6cf35e3fc)`)
+  - `FSF-011226-a02db369a1e2.exe` (`id name Fairy-Stockfish 01/12/26 (+shatranj-a02db369a1e2)`)
+
+Original Internet Source
+------------------------
+- Repository: https://github.com/fairy-stockfish/Fairy-Stockfish
+- Author: Fabian Fichter (`ianfab`) and contributors (derived from Stockfish)
+- License: GNU General Public License v3.0 (`Copying.txt`)
+- Upstream Commit: `73b5631290cb` (2026-01-12T16:35:35Z, "Apply material counting to stalemate (#973)")
+
+NNUE Weights
+------------
+- Applicable: Yes (optional; HCE is built with `nnue=no` / `-DNNUE_EMBEDDING_OFF`).
+- Exact Shatranj networks used in CSRL (`ratings/data.json` & `CSRL\Engines\Fairy-Stockfish\`):
+  1. `shatranj-2859a2411c29.nnue` (configured as `EvalFileDefaultName` in `src/evaluate.h`; embedded in `FSF-011226-2859a2411c29.exe`)
+     - Author / Date / Elo: Fabian Fichter, 2024-09-17 (+278 Elo vs HCE)
+     - Download URL (from `fairy-stockfish.github.io/nnue` history):
+       https://drive.google.com/u/0/uc?id=1rexLnBvGkdJYqzhFGQZQ1T8LTbmx0PIV&export=download
+  2. `shatranj-27f6cf35e3fc.nnue` (embedded in `FSF-011226-27f6cf35e3fc.exe`)
+     - Author / Date / Elo: `belzedar_` (`Belzedar#8832`), 2022-04-24 (+222 Elo vs HCE)
+     - Download URL (from `fairy-stockfish.github.io/nnue` history):
+       https://drive.google.com/u/0/uc?id=15LZixqirndspeF9p8HCqIv5cLHf0T0Kx&export=download
+  3. `shatranj-a02db369a1e2.nnue` (embedded in `FSF-011226-a02db369a1e2.exe`)
+     - Author / Date / Elo: `ianfab` (Fabian Fichter), ~2021 (+156 Elo vs HCE, https://www.patreon.com/posts/55404369)
+     - Download URL (from `fairy-stockfish.github.io/nnue` history):
+       https://drive.google.com/file/d/1KEsybaYWS-YbN4eoX2bKsF2-ennRfCu5/view
+       (direct download: https://drive.google.com/u/0/uc?id=1KEsybaYWS-YbN4eoX2bKsF2-ennRfCu5&export=download)
+- Note on newer upstream network (not in `ratings/data.json`):
+  - `shatranj-09bfa52e776f.nnue` (added 2026-10-30 by `sscg13` based on Prolix data, +400 Elo vs HCE):
+    https://drive.google.com/u/0/uc?id=17qL4MFJxThnn8qnHhsUUzX5sr8RzWNY-&export=download
+    (A local copy also exists at `C:\Users\ckbao\Downloads\shatranj-prolix.nnue` with SHA-256 `09bfa52e776f5f97b5ebdb99e02f0e2e3a41ac4788f3474552a741799825f0bc`.)
+- No `.nnue` files are stored inside `OpenBench\CSRL\Sources\Fairy-Stockfish-011226\`. The three NNUE `.exe` binaries in `CSRL\Engines\Fairy-Stockfish\` embed their `.nnue` internally via `INCBIN`.
+
+128 MB Hash Support
+-------------------
+- Verified: Full 128 MB Hash support.
+- `src/ucioption.cpp`: `option name Hash type spin default 128 min 1 max 33554432` (64-bit; `2048` on 32-bit). Locally adjusted from upstream default `16` to `128`.
+- `src/tt.cpp`: `TranspositionTable::resize(size_t mbSize)` allocates `mbSize * 1024 * 1024 / sizeof(Cluster)` 64-byte clusters via `aligned_large_pages_alloc()`, indexed with `mul_hi64(key, clusterCount)` (supports exact MB sizes without power-of-two rounding) and cleared multi-threaded.
+
+Code Review Findings & Patches Applied
+--------------------------------------
+Prior local CSRL modifications already present (relative to upstream `73b5631290cb`):
+1. `src/misc.cpp`: `Version` set to `"01/12/26 (+shatranj-2859a2411c29)"`.
+2. `src/ucioption.cpp`: Default `Hash` raised from `16` to `128`.
+3. `src/evaluate.h`: `EvalFileDefaultName` changed from `"nn-3475407dc199.nnue"` to `"shatranj-2859a2411c29.nnue"`.
+4. `src/Makefile`: `net` target regex updated from `nn-` to `shatranj-`.
+5. `src/variant.cpp`: `v->nMoveRule = 70;` had been removed from `shatranj_variant()`, leaving Shatranj at the default 50-move rule (`nMoveRule = 50`, 100 half-moves) for older WinBoard compatibility.
+
+Patches applied on 2026-12-15 (permitted under `patches.txt` §1c):
+1. `src/variant.cpp` (`shatranj_variant()`): Restored `v->nMoveRule = 70;` so Shatranj enforces the 70-move rule (140 half-moves without capture or pawn push), matching `patches.txt`, `fastshatranj`, `cutechess-cli -variant shatranj`, and upstream `Fairy-Stockfish`.
+
+Other checks (no patch needed):
+- Stalemate: `v->stalemateValue = -VALUE_MATE` (loss for side to move / win for delivering side).
+- Bare king / counter-baring: `extinctionValue = -VALUE_MATE`, `extinctionClaim = true`, `extinctionPieceTypes = piece_set(ALL_PIECES)`, `extinctionPieceCount = 1`, `extinctionOpponentPieceCount = 2`. Verified against `fastshatranj.exe` (counter-baring capture into K vs K draw and immediate bare-king adjudication agree cleanly).
+- Promotion / FEN / DFR: `ALFIL = 'b'`, `FERS = 'q'`, `promotionPieceTypes = FERS` (outputs/accepts `q` suffix, e.g. `a7a8q`); `doubleStep = false`, `castling = false`; parses DFR FENs (`... w - - 0 1`) cleanly.
+- Protocol & I/O: Clean exit (`rc=0`) on `quit` and stdin EOF (`!getline(cin, cmd)` sets `cmd = "quit"`); `sync_cout ... sync_endl` flushes stdout safely.
+- `UCI_Variant` requirement: `UCI_Variant` defaults to `"chess"`. Match runners MUST send `setoption name UCI_Variant value shatranj` (automatic in `cutechess-cli -variant shatranj`; must be configured in `engine.options` for `fastshatranj` / `CSRLWorker`). When switched to `shatranj`, `on_variant_change` triggers `Eval::NNUE::init()` and enables the embedded `shatranj-*.nnue` (NNUE only activates when the `EvalFile` basename prefix matches the active variant).
+- Build check: Compiles cleanly (`rc=0`) in a temporary build directory with MSYS2 MinGW `g++` (`make build ARCH=x86-64-bmi2 COMP=mingw nnue=no`), with zero `.o`/`.exe`/`.nnue` artifacts left in `OpenBench\CSRL\Sources\Fairy-Stockfish-011226\`.
+
+User Help Needed
+----------------
+1. Rebuild the 4 prebuilt binaries in `C:\Users\ckbao\Downloads\CSRL\Engines\Fairy-Stockfish\` (`FSF-011226-HCE.exe` with `nnue=no`, and the three NNUE builds with `nnue=yes` and each `.nnue` downloaded to `src/` with matching `EvalFileDefaultName` / `Version`) so the binaries include the restored `v->nMoveRule = 70;` (140 half-moves) fix. (The existing binaries on disk still enforce the 50-move rule at 100 half-moves.)
+2. Ensure OpenBench/CSRL engine configs pass `{"UCI_Variant": "shatranj"}` when running under `fastshatranj`.

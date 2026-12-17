@@ -1,0 +1,33 @@
+Engine / Version: Prolix 11/22/23 (Prolix-112223)
+Original Internet Source:
+- Upstream Repository: https://github.com/sscg13/Prolix
+- Author: Chris Bao (sscg13)
+- License: Not included in this folder (later Prolix releases in the same repo use MIT License)
+- Notes: Pre-GitHub-import single-file release (Prolix repo initial import was 2024-12-20, commit d0f68a1cb1cc); archived locally from author's release history. No Makefile included; requires `-std=c++23` (`std::popcount`, `std::byteswap`).
+
+NNUE Weights:
+- Applicable: No (handcrafted evaluation only; no NNUE network used or embedded).
+
+128 MB Hash Support:
+- Verified Mechanism: Hardcoded static transposition table `TTentry TT[4194304]` with `int TTsize = 4194304` in `Engine.cpp` (`sizeof(TTentry) == 32` bytes -> 4,194,304 * 32 = 134,217,728 bytes = 128 MiB fixed). Does not expose UCI `option name Hash` or XBoard `memory`, and safely ignores `setoption`.
+- Patch Applied for Hash: None needed (already fixed at 128 MB).
+
+Code Review Findings & Patches Applied (`Engine.cpp`):
+- Protocol / EOF Zombie Exit & Flushing:
+  - Added EOF exit checks `if (!getline(cin, ...)) exit(0);` in `uci()` and `xboard()`, and `if (!getline(cin, proto)) return 0;` in `main()` (previously spun infinitely at 100% CPU when stdin closed, causing zombie processes).
+  - Added `if (xcommand == "quit") exit(0);` in `xboard()`.
+  - Flushed stdout (`<< endl`) on `uciok`, `readyok`, and `feature ... done=1`.
+- Shatranj 70-Move Rule & Halfmove Counter Fixes:
+  - Added `if ((position >> 1) >= 140) return 0;` in `alphabeta()` (previously had no halfmove draw check in search).
+  - Fixed `parseFEN()` halfmove parsing to read arbitrary multi-digit values (previously truncated 3-digit halfmove clocks >= 100 to 2 digits).
+  - Removed obsolete 7-bit `& 127` mask in `makenullmove()` and `position &= 0x0003C0FF;` in `makemove()` so halfmove counters >= 128 do not wrap or collide with unused chess ep bits.
+- Bounds Safety:
+  - Added `&& reader < ucicommand.length()` guard in `go wtime` `winc`/`binc` scanning loop.
+- Build & Live Verification:
+  - Test-built with `clang++ Engine.cpp -O3 -march=native -std=c++23`; verified clean EOF exit in UCI and XBoard, stalemate delivery (`bestmove g3f2`), `halfmove=110` non-draw (`bestmove e1d2`); cleaned `.exe` afterward.
+- Untouched items:
+  - `go depth` is not implemented in this version (only `wtime`/`movetime`/`nodes`/`infinite`).
+  - Stalemate (`movcount == 0` -> loss) and bare-king/counter-baring logic verified working; eval/search heuristics untouched per `patches.txt`.
+
+User Help Needed:
+- Rebuilt `C:\Users\ckbao\Downloads\CSRL\Engines\Prolix-Archive\Prolix-112223.exe` on 2026-12-17 from this patched source (and verified on Linux x86_64); optionally sync `Engine.cpp` back to `C:\Users\ckbao\Downloads\CSRL\Sources\Prolix-112223\` if keeping the legacy tree in sync.

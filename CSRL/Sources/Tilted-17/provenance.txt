@@ -1,0 +1,27 @@
+Engine/Version:
+Tilted 17 (Shatranj engine)
+
+Original Internet Source:
+- Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+
+NNUE Weights:
+N/A (classical hand-crafted evaluation)
+
+128 MB Hash Support:
+N/A (NO TRANSPOSITION TABLE IN THIS VERSION; SAFE WITH `setoption name Hash value 128`).
+- Tilted 17 has no transposition table (`ttable`) and no Zobrist hashing.
+- `STiltedDriver.cpp` does not advertise `option name Hash` and safely ignores `setoption` (`command.rfind("setoption", 0) == 0 -> continue`).
+- Adding a transposition table where none existed would alter search/playing identity (`patches.txt` disallows algorithmic backports).
+- Live test on `Tilted-Archive/Tilted-17.exe` (`uci / setoption name Hash value 128 / isready / position startpos / go depth 3 / quit`) succeeded cleanly (`bestmove b1c3`).
+
+All Patches Applied (historically in CSRL/Sources):
+- Clean stdin EOF termination (`while (std::getline(std::cin, command))` + `\r` strip) and flushed UCI output (`std::endl` on `uciok`, `readyok`, `info`, `bestmove`).
+- `STiltedMoveGen.cpp`: `sendMove()` maps `'f'`/`'F'` promotion suffixes to `'q'`; `readFen()` parses full/partial FENs (`w`/`W` STM, skips castling/ep fields, parses halfmove clock, and applies trailing `moves ...` tokens).
+- `STiltedSearchEval.cpp` & `STiltedMoveGen.cpp`: replaced detached timing thread with `std::chrono::steady_clock` (`searchStart`, `thinkLimit`); enforced Shatranj bare-king rules (`kingBare()` allows counter-baring captures); added `bestMove == 0` -> `bestmove 0000` fallback; clamped `tTime`/`tDepth` bounds.
+
+Newly Added in This Audit:
+None needed (no TT in Tilted 17).
+
+User Help Needed:
+None.

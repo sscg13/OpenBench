@@ -1,0 +1,149 @@
+{% extends "csrl/base.html" %}
+
+{% block title %}Queue &amp; Workers – CSRL{% endblock %}
+
+{% block content %}
+<h1>Tournament Queue &amp; Workers</h1>
+<p class="subtitle">Live status of distributed Shatranj rating-list matchups and worker machines.</p>
+
+<h2>Active &amp; Queued Matchups</h2>
+<div class="card">
+    {% if active_matchups %}
+    <table>
+        <thead>
+            <tr>
+                <th class="left">List</th>
+                <th class="left">Matchup</th>
+                <th>Status</th>
+                <th>Progress</th>
+                <th>Score (A:D:B)</th>
+                <th>Priority</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for m in active_matchups %}
+            <tr>
+                <td class="left"><a href="{% url 'csrl:list' m.rating_list.slug %}">{{ m.rating_list.slug }}</a></td>
+                <td class="left">
+                    <a href="{% url 'csrl:engine' m.rating_list.slug m.engine_a.slug %}">{{ m.engine_a.name }}</a>
+                    <span class="muted">vs</span>
+                    <a href="{% url 'csrl:engine' m.rating_list.slug m.engine_b.slug %}">{{ m.engine_b.name }}</a>
+                </td>
+                <td><span class="badge badge-{{ m.status }}">{{ m.status }}</span></td>
+                <td class="mono">
+                    <span class="progress"><span class="progress-fill" style="width: {{ m.progress_pct|floatformat:0 }}%;"></span></span>
+                    {{ m.completed_games }}/{{ m.target_games }}
+                </td>
+                <td class="mono">+{{ m.wins_a }} ={{ m.draws }} -{{ m.wins_b }}</td>
+                <td class="mono muted">{{ m.priority }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No active or queued matchups. Queue a gauntlet or round-robin in Django Admin.</div>
+    {% endif %}
+</div>
+
+<h2>Workers</h2>
+<div class="card">
+    {% if workers %}
+    <table>
+        <thead>
+            <tr>
+                <th class="left">Worker</th>
+                <th>Status</th>
+                <th>OS</th>
+                <th>Runner</th>
+                <th>Concurrency</th>
+                <th>Bench NPS</th>
+                <th>Games</th>
+                <th>Last Seen (UTC)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for w in workers %}
+            <tr>
+                <td class="left"><strong>{{ w.name }}</strong></td>
+                <td>
+                    {% if w.is_online %}
+                        <span class="badge badge-online">online</span>
+                    {% else %}
+                        <span class="badge badge-offline">idle</span>
+                    {% endif %}
+                </td>
+                <td><span class="badge badge-proto">{{ w.platform }}</span></td>
+                <td class="muted">{{ w.runner }}</td>
+                <td class="mono">{{ w.concurrency }}</td>
+                <td class="mono muted">{{ w.bench_nps|default:"—" }}</td>
+                <td class="mono">{{ w.games_completed }}</td>
+                <td class="mono muted">{{ w.last_seen|date:"Y-m-d H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No workers have registered yet.</div>
+    {% endif %}
+</div>
+
+{% if active_batches %}
+<h2>In-Flight Batches</h2>
+<div class="card">
+    <table>
+        <thead>
+            <tr>
+                <th>Batch</th>
+                <th class="left">Matchup</th>
+                <th class="left">Worker</th>
+                <th>Pairs</th>
+                <th>Lease Expires (UTC)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for b in active_batches %}
+            <tr>
+                <td class="mono">#{{ b.id }}</td>
+                <td class="left">{{ b.matchup.engine_a.name }} vs {{ b.matchup.engine_b.name }}</td>
+                <td class="left muted">{{ b.worker.name|default:"—" }}</td>
+                <td class="mono">{{ b.start_pair_idx }}..{{ b.start_pair_idx|add:b.pair_count|add:"-1" }} ({{ b.pair_count }})</td>
+                <td class="mono muted">{{ b.expires_at|date:"Y-m-d H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if recent_finished %}
+<h2>Recently Completed Matchups</h2>
+<div class="card">
+    <table>
+        <thead>
+            <tr>
+                <th class="left">List</th>
+                <th class="left">Matchup</th>
+                <th>Games</th>
+                <th>Score (A:D:B)</th>
+                <th>Finished (UTC)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for m in recent_finished %}
+            <tr>
+                <td class="left"><a href="{% url 'csrl:list' m.rating_list.slug %}">{{ m.rating_list.slug }}</a></td>
+                <td class="left">
+                    <a href="{% url 'csrl:engine' m.rating_list.slug m.engine_a.slug %}">{{ m.engine_a.name }}</a>
+                    <span class="muted">vs</span>
+                    <a href="{% url 'csrl:engine' m.rating_list.slug m.engine_b.slug %}">{{ m.engine_b.name }}</a>
+                </td>
+                <td class="mono">{{ m.completed_games }}</td>
+                <td class="mono">+{{ m.wins_a }} ={{ m.draws }} -{{ m.wins_b }}</td>
+                <td class="mono muted">{{ m.updated_at|date:"Y-m-d H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "csrl/base.html" %}
+
+{% block title %}{{ family.name }} – {{ rlist.name }}{% endblock %}
+
+{% block content %}
+<p class="subtitle"><a href="{% url 'csrl:list' rlist.slug %}">&larr; Back to {{ rlist.name }}</a></p>
+<h1>{{ family.name }}</h1>
+<p class="subtitle">
+    {% if family.author %}Author: {{ family.author }}{% endif %}
+    {% if family.repo_url %} · <a href="{{ family.repo_url }}">{{ family.repo_url }}</a>{% endif %}
+</p>
+
+<div class="card">
+    {% if entries %}
+    <table>
+        <thead>
+            <tr>
+                <th>Rank</th>
+                <th class="left">Version</th>
+                <th>Rating</th>
+                <th>Error</th>
+                <th>W-D-L</th>
+                <th>Games</th>
+                <th>Score</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for e in entries %}
+            <tr>
+                <td class="mono muted">#{{ e.rank }}</td>
+                <td class="left"><a href="{% url 'csrl:engine' rlist.slug e.engine.slug %}">{{ e.engine.name }}</a></td>
+                <td class="mono"><strong>{{ e.rating|floatformat:1 }}</strong></td>
+                <td class="mono muted">{% if e.error is not None %}±{{ e.error|floatformat:1 }}{% else %}----{% endif %}</td>
+                <td class="mono muted">+{{ e.wins }} ={{ e.draws }} -{{ e.losses }}</td>
+                <td class="mono">{{ e.played }}</td>
+                <td class="mono">{{ e.pct|floatformat:1 }}%</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No rated versions in this family yet.</div>
+    {% endif %}
+</div>
+{% endblock %}

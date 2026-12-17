@@ -1,0 +1,34 @@
+Engine / Version: Prolix 08/05/25 (Prolix-080525)
+Original Internet Source:
+- Upstream Repository: https://github.com/sscg13/Prolix (branch `080525`, commit 6d63dcc5c59d "add PVS SEE pruning (#30)", 2025-08-05)
+- Author: Chris Bao (sscg13)
+- License: MIT License (LICENSE file present)
+- Notes: Upstream branch `080525` has `halfmovecount() >= 140`; the local archive copy had been modified to `>= 100` for WinBoard 50-move adjudication.
+
+NNUE Weights:
+- Applicable: Yes (embedded via `incbin.h` at compile time using `EVALFILE := shatranj-net30.nnue`; runtime `EvalFile` UCI option default `<internal>`)
+- Filename: shatranj-net30.nnue (602,896 bytes)
+- SHA256: 1E934B4E75FEE209D10A95107C4777FE77F4975A292688D91499851F55D0FAEC
+- Obtain From: Author's Google Drive NNUE archive linked in README.md: https://drive.google.com/drive/folders/1d4HROM-7nbSpkQGt4e4TMEcmcVa00XoE?usp=sharing
+- Local Archive Copy: C:\Users\ckbao\Downloads\CSRL\Sources\Prolix-080525\shatranj-net30.nnue
+
+128 MB Hash Support:
+- Verified Mechanism: UCI option `Hash` (type spin, default 128, min 1, max 1024 MiB) in `src/uci.cpp`. Default `TTsize = 8388608` (`sizeof(TTentry) == 16` bytes -> 128 MiB). `setoption name Hash value X` sets `TTsize = 65536 * sum`.
+- Patch Applied for Hash: Guarded `sum >= 1 && sum <= 1024` in `src/uci.cpp`.
+
+Code Review Findings & Patches Applied (`src/Prolix.cpp`, `src/uci.cpp`, `src/xboard.cpp`, `src/search.cpp`, `src/board.cpp`):
+- Protocol / EOF Zombie Exit & Flushing:
+  - Added EOF exit checks `if (!getline(std::cin, ...)) exit(0);` in `Engine::uci()` and `Engine::xboard()`, and `if (!getline(std::cin, proto)) return 0;` in `main()`.
+  - Added `if (xcommand == "quit") exit(0);` in `src/xboard.cpp`.
+  - Flushed stdout (`<< std::flush`) on `uciinfostring` in `src/uci.cpp` and `src/Prolix.cpp`.
+- Shatranj 70-Move Rule & Halfmove Counter Fixes:
+  - Restored `if (Bitboards.halfmovecount() >= 140)` in `src/search.cpp` (previously downgraded to `>= 100`).
+  - Fixed `Board::parseFEN()` (`src/board.cpp`) to parse multi-digit halfmove clocks (>= 100).
+  - Removed obsolete 7-bit `& 127` mask in `Board::makenullmove()` and `position &= 0x0003C0FF;` in `Board::makemove()` (`src/board.cpp`).
+- Build & Live Verification:
+  - Test-built with `make` (using copied `shatranj-net30.nnue`); verified clean EOF exit in UCI and XBoard, `Hash=128`, stalemate (`bestmove g3f2`), `halfmove=110` non-draw, and `halfmove=140` draw; cleaned `.nnue`/`.exe` artifacts afterward.
+- Untouched items:
+  - Search/eval/NNUE logic untouched per `patches.txt`.
+
+User Help Needed:
+- Sync `src/` edits to `C:\Users\ckbao\Downloads\CSRL\Sources\Prolix-080525\` and rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Prolix-Archive\Prolix-080525.exe`.

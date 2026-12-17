@@ -1,0 +1,44 @@
+Engine / Version
+----------------
+Shatranj-Stockfish 01/20/18
+- `src/misc.cpp` sets `Version = "01/20/18"` (`id name Shatranj-Stockfish 01/20/18 64 BMI2`)
+- Corresponding binary: `C:\Users\ckbao\Downloads\CSRL\Engines\Shatranj-Stockfish\Shatranj-Stockfish-012018.exe`
+
+Original Internet Source
+------------------------
+- Repository: https://github.com/ianfab/Shatranj-Stockfish (archived/superseded by https://github.com/fairy-stockfish/Fairy-Stockfish)
+- Author: Fabian Fichter (`ianfab`), derived from Stockfish (`the Stockfish developers and F. Fitcher`)
+- License: GNU General Public License v3.0 (`Copying.txt`)
+- Upstream Commit: `104e6fdb5316` (2018-01-20T15:38:14Z, "Remove unused parameters", following `5b84fbe84766` "Tweak piece values" on 2018-01-20)
+- Piece values in `src/types.h`: Pawn 171/240, Knight 764/848, Bishop (Alfil) 326/391, Rook 1282/1373, Queen (Ferz) 426/446.
+
+NNUE Weights
+------------
+- N/A (classical / handcrafted evaluation only; predates Stockfish NNUE).
+
+128 MB Hash Support
+-------------------
+- Verified: Full 128 MB Hash support.
+- `src/ucioption.cpp`: `option name Hash type spin default 128 min 1 max 1048576` on 64-bit (`2048` on 32-bit). Locally adjusted from upstream default `16` to `128`.
+- `src/tt.cpp` & `src/tt.h`: `TranspositionTable::resize(size_t mbSize)` allocates `size_t(1) << msb((mbSize * 1024 * 1024) / sizeof(Cluster))` 32-byte clusters via `calloc`. For `mbSize = 128`, `128 MiB / 32 B = 4,194,304 = 2^22` (exact power of two, 128 MiB allocated with zero truncation). `main.cpp` calls `TT.resize(Options["Hash"])` at startup.
+
+Code Review Findings & Patches Applied
+--------------------------------------
+Prior local CSRL modifications already present (relative to upstream `104e6fdb5316`):
+1. `src/misc.cpp`: `Version` set to `"01/20/18"`, engine name prefixed with `"Shatranj-Stockfish "`, and `id author` set to `"the Stockfish developers and F. Fitcher"`.
+2. `src/ucioption.cpp`: Default `Hash` raised from `16` to `128`.
+3. `src/position.cpp` (`Position::is_draw()`): `st->rule50 > 139` had been changed to `st->rule50 > 99` (50-move rule for older WinBoard compatibility).
+
+Patches applied on 2026-12-15 (permitted under `patches.txt` §1c):
+1. `src/position.cpp` (`Position::is_draw()`): Restored `st->rule50 > 139` (from `st->rule50 > 99`) so Shatranj enforces the 70-move rule (140 half-moves without capture or pawn push), matching `patches.txt`, `fastshatranj`, `cutechess-cli -variant shatranj`, and upstream `ianfab/Shatranj-Stockfish`.
+
+Other checks (no patch needed):
+- Stalemate: `search.cpp` returns `DrawValue` if `count<ALL_PIECES>() == 2` (K vs K) and `-VALUE_MATE` / `mated_in(ss->ply)` otherwise (stalemate = loss for side to move / win for delivering side).
+- Bare king / counter-baring: `Position::legal(Move m)` (`src/position.cpp:402-404`) restricts a bare king (`count<ALL_PIECES>(us) == 1`) to only legal capturing moves when `count<ALL_PIECES>(~us) <= 2` (allowing counter-baring into K vs K draw, and treating non-counter-baring bare king as lost in search). Tested against `fastshatranj.exe` (`fastshatranj` adjudicates non-counter-baring bare king positions directly without asking for a reply, and allows counter-baring captures into K vs K draw).
+- Piece movement, promotion & FENs: `bitboard.cpp` implements Alfil (`BISHOP`, 2-square diagonal jump) and Ferz (`QUEEN`, 1-square diagonal step); no castling, no double pawn push, no en passant; `uci.cpp` emits/accepts `q` promotion suffix (`a7a8q`); `Position::set()` skips optional castling/ep `- -` fields so both 4-field Shatranj FENs (`StartFEN = "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w 0 1"`) and 6-field DFR FENs (`... w - - 0 1`) work cleanly.
+- Protocol & I/O: Clean exit (`rc=0`) on `quit` and stdin EOF (`!getline(cin, cmd)` -> `cmd = "quit"`); `sync_cout ... sync_endl` flushes stdout safely; `UCI_Variant` defaults to `"shatranj"` (`{"shatranj"}`).
+- Build check: Compiles cleanly (`rc=0`) in a temporary build directory with MSYS2 MinGW `g++` (`make build ARCH=x86-64-bmi2 COMP=mingw`), with zero `.o`/`.exe`/`.nnue` artifacts left in `OpenBench\CSRL\Sources\Shatranj-Stockfish-012018\`.
+
+User Help Needed
+----------------
+- Rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Shatranj-Stockfish\Shatranj-Stockfish-012018.exe` from this updated source (with `ARCH=x86-64-bmi2 COMP=mingw`) so the binary reflects the restored 70-move rule (`st->rule50 > 139`).

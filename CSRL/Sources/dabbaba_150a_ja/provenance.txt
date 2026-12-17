@@ -1,0 +1,37 @@
+Engine/Version:
+Dabbaba 1.50a JA (WinBoard port by Jim Ablett)
+
+Original Internet Source:
+- Author: Jens Baek Nielsen (http://www.jens-musik.dk/dabbaba.htm, http://www.jens-musik.dk/DABBABA.ZIP, http://www.jens-musik.dk/DABBABA.C)
+- WinBoard Build / Archive: Jim Ablett (http://homepages.tesco.net/henry.ablett/jims.html; archived at https://calc.biokirr.com/chess/engines/Jim-Ablett/DABBABA/ARCHIVE/)
+
+NNUE Weights:
+N/A (classical hand-crafted evaluation)
+
+128 MB Hash Support:
+N/A (HASHTABLES DISABLED IN THIS VERSION; SAFE WITH `memory 128`).
+- `dabbaba.ini` sets `*use_hashtables 0 // use hashtables 0=no 1=on DOES NOT WORK RIGHT NOW`.
+- `dabbaba_150a_ja/src/dabbaba.c` allocates a small unfinished buffer (`compa[256]`, `hash_maxindex = 255`, `hash_totbytes = 32768`).
+- Enabling broken/disabled hashtables in 1.50a would alter historical identity/strength and risk corruption (`patches.txt` disallows).
+- XBoard `memory 128` is safely accepted/ignored without crashing; live test on `Dabbaba-150a.exe` (`xboard / protover 2 / variant shatranj / memory 128 / new / ping 1 / st 0.2 / go / quit`) completed cleanly and returned `move g1f3`.
+
+All Patches Applied (historically vs dabbaba.c.orig):
+1. Encoding & Build/Crash Safety:
+   - Normalized CP850 Danish comments to UTF-8.
+   - Added NULL guard in `SetINIKey` (`if (key == NULL || buffer == NULL) return 0;`), fixed `variant_pawnfreeze` typo (`pawnfreeze_variant = atoi(buffer);`), and disabled blocking `shop()`/`press_any_key_to_continue()` pauses when `xboard` is active.
+   - Suppressed non-XBoard console output when `xboard` is active.
+2. Shatranj Rules & Move/FEN Compliance:
+   - Scored stalemate as a loss for the stalemated side when `chess_variant == shatranj`.
+   - Enforced Shatranj 70-move rule (`draw50 >= 140`, `unsigned char draw50`).
+   - Added Shatranj bare-king (`K vs K`) draw check and proper XBoard `1-0`, `0-1`, `1/2-1/2` result strings (`result_sent` tracking).
+   - Fixed `make_array_ply_zero` FEN parsing to accept `'f'/'F'` (Ferz) and `'e'/'E'/'a'/'A'` (Alfil), fixed `print_best_move_ply_zero` to emit lowercase promotion char, suppressed duplicate non-Ferz promotions in `pawnmove_into_array`, fixed `dead_draw`/`probably_draw` `if (variant) return false;`, and added `one_step` check in `is_move_a_check` and mobility loops.
+3. XBoard Protocol & Zombie/Hang Prevention:
+   - Enabled `reuse=1` in `protover`; fixed `ping` (`pong %d\n` + `fflush(stdout)` + `continue`), `draw` (`!strcmp(xxx, "draw")` + `continue`), `told`/`whispered`/`heardkibitz`/`heardshout`/`heardsshout` `continue` fall-throughs, `otim`/`rating` `sscanf(line, ...)` replacing blocking `scanf`, `setboard` buffer initialization, `usermove` + lowercase promotion parsing, `new` resetting `use_setboard = false` and `intern = black`, and clean `fclose`/`exit(0)` on `quit`/`exit`/EOF.
+4. Fast Time-Control Fixes:
+   - Added centisecond `target_cs`/`hard_cs`/`st_cs`/`fischer_inc_cs` tracking, `henttid()` double precision, `timepctmovesofar()` using `target_cs`, `st <double>` and `level <mps> <MM:SS> <inc>` parsing, `pc_speed()` bounds (`pctid >= 0.1`, `speedfactor <= 5000`), frequent node polling (`chk_step = 512` / `4096`), and `iteration == 1` fallback move capture.
+
+Newly Added in This Audit:
+None (hashtables are disabled in 1.50a and `memory 128` is handled safely).
+
+User Help Needed:
+None.

@@ -1,0 +1,34 @@
+Engine / Version: Prolix 02/29/24-incbin (Prolix-022924)
+Original Internet Source:
+- Upstream Repository: https://github.com/sscg13/Prolix
+- Author: Chris Bao (sscg13)
+- License: Not included in this folder (later Prolix releases in the same repo use MIT License)
+- Notes: Pre-GitHub-import release (prior to 2024-12-20 initial GitHub import); archived locally from author's release history.
+
+NNUE Weights:
+- Applicable: Yes (embedded via `incbin.h` at compile time using `EVALFILE := shatranj-net2.nnue`)
+- Filename: shatranj-net2.nnue (49,408 bytes)
+- SHA256: FB02A6EE8E3E0CB03F6FB8EB119333E10DA1AADB094501C1C7D126B6F331B235
+- Obtain From: Author's Google Drive NNUE archive linked in Prolix README: https://drive.google.com/drive/folders/1d4HROM-7nbSpkQGt4e4TMEcmcVa00XoE?usp=sharing
+- Local Archive Copy: C:\Users\ckbao\Downloads\CSRL\Sources\Prolix-022924\shatranj-net2.nnue
+
+128 MB Hash Support:
+- Verified Mechanism: Hardcoded static transposition table `TTentry TT[4194304]` with `int TTsize = 4194304` in `Engine.cpp` (`sizeof(TTentry) == 32` bytes -> 128 MiB fixed). Does not expose UCI `option name Hash` or XBoard `memory`, and safely ignores `setoption`.
+- Patch Applied for Hash: None needed (already fixed at 128 MB).
+
+Code Review Findings & Patches Applied (`Engine.cpp`):
+- Protocol / EOF Zombie Exit & Flushing:
+  - Added EOF exit checks `if (!getline(cin, ...)) exit(0);` in `uci()` and `xboard()`, and `if (!getline(cin, proto)) return 0;` in `main()`.
+  - Added `if (xcommand == "quit") exit(0);` in `xboard()`.
+  - Flushed stdout (`<< endl`) on `uciok`, `readyok`, and `feature ... done=1`.
+- Shatranj 70-Move Rule & Halfmove Counter Fixes:
+  - Changed `if ((position >> 1) >= 100)` to `if ((position >> 1) >= 140)` in `alphabeta()`.
+  - Fixed `parseFEN()` halfmove parsing to read multi-digit values (>= 100) instead of truncating to 2 digits.
+  - Removed obsolete 7-bit `& 127` mask in `makenullmove()` and `position &= 0x0003C0FF;` in `makemove()` so halfmove >= 128 works cleanly.
+- Build & Live Verification:
+  - Test-built with `make` (using copied `shatranj-net2.nnue`); verified clean EOF exit in UCI and XBoard, stalemate delivery (`bestmove g3f2`), `halfmove=110` non-draw, and `halfmove=140` draw; cleaned `.nnue`/`.exe` artifacts afterward.
+- Untouched items:
+  - `go depth` is not implemented in this version; search/NNUE math untouched per `patches.txt`.
+
+User Help Needed:
+- Sync `Engine.cpp` to `C:\Users\ckbao\Downloads\CSRL\Sources\Prolix-022924\` and rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Prolix-Archive\Prolix-022924.exe`.

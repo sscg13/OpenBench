@@ -1,0 +1,45 @@
+Engine/Version:
+ChessV 2.2 (with custom CSRL headless ChessV.UCI console frontend, deployed as ChessV-2.2.exe)
+
+Original Internet Source:
+- Author: Greg Strong
+- Official Website: http://www.chessv.org/
+- Direct Source Archive: http://chessv.org/downloads/ChessV2.2-Source.zip
+- License: GNU General Public License v3.0 (LICENSE.txt)
+
+NNUE Weights:
+N/A (classical hand-crafted evaluation)
+
+128 MB Hash Support:
+SUPPORTED AND VERIFIED.
+- ChessV.UCI/Program.cs advertises `option name Hash type spin default 64 min 1 max 2048`.
+- HandleSetOption parses `Hash` (case-insensitive, clamped [1, 2048]), updates `game.TTSizeInMB`, and resets the table; HandleIsReady / RunSearch call `game.EnsureTT()`.
+- ChessV.Base/Hashtable.cs: `TTHashEntry` is 16 bytes (`UInt64 hash`, `UInt32 moveHash`, `Int32 data`). For `sizeInMB = 128`, `SetSize(128)` computes `sizeInBytes = 128 << 20 = 134,217,728` bytes and allocates `2,097,152` 4-entry clusters (`8,388,608` entries * 16 B = 134,217,728 bytes / exact 128 MiB).
+  (Note: `sizeInMB << 20` uses a 32-bit int shift before widening to `long`; safe for 128 MB and up to 1024 MB, though >= 2048 MB would overflow signed 32-bit int.)
+- Live test on C:\Users\ckbao\Downloads\CSRL\Engines\ChessV22\ChessV-2.2.exe:
+  Hash=1 -> 19.9 MB private memory; Hash=128 -> 148.2 MB private memory (+128.3 MB), returning `bestmove b1c3` at depth 4.
+
+All Patches Applied (historically vs stock ChessV2.2-Source.zip):
+1. ChessV.UCI\ (new project: ChessV.UCI.csproj, Program.cs, app.config, Properties\AssemblyInfo.cs) & ChessV.sln:
+   - Headless UCI wrapper (`id name ChessV 2.2`), Windows overlapped named-pipe I/O (`OverlappedPipeStream`), UCI options (`Hash`, `UCI_Variant` defaulting to `shatranj`, `Variation`, `Weakening`, `MoveOverhead`), incremental `position` extension preserving TT, FEN/move translation (`q`/`f` <-> `g`, `b`/`a` <-> `e`), and bare-king final reply fallback (`TryEmitBareKingReplyMove`).
+2. ChessV.Base\Game.cs:
+   - Added `SuppressDoEvents`, `ResetPositionKeepTT()`, `ClearTT()`, `ResetTT()`, `EnsureTT()`, `RegenerateRootMoves()`, `Stopwatch thinkStopwatch`, `volatile bool abortSearch`.
+   - Fixed `DescribeMove()` lowercase promotion formatting (`Notation[move.Player].ToLower()`); preserved TT in `cleanup()` when `SuppressDoEvents` is true.
+3. ChessV.Base\Hashtable.cs:
+   - Lowered minimum hash size from 16 MB to 1 MB; updated `Clear()` to use `Array.Clear` and reset `generation = 0; writes = 0;`.
+4. ChessV.Base\Search.cs:
+   - Switched time measurement to monotonic `Stopwatch`; called `EnsureTT()`; added `pieceDiv >= 1` and `maxSearchTime`/`absoluteMaxSearchTime` clamping (`>= 1`, `- 50` ms sudden-death margin); added `TimeMS`/`RawScore`/`PVXBoard` search info fields; cleared `searchStack[ply].PV[ply] = 0` at node entry and removed stale `updatePV(ply)` on TT cutoff; lowered `doBookkeeping` polling interval from 4096 to 1024 nodes; guarded `Application.DoEvents()` with `!SuppressDoEvents`; enforced `NodeLimit` when `Infinite` is true.
+5. ChessV.Games\8x8\Shatranj.cs:
+   - Set `StalemateResult.Value = "Loss"` and `move50Rule.HalfMoveCounterThreshold = 140` (70-move rule).
+6. ChessV.Games\Rules\BareKingRule.cs:
+   - Added `BypassMoveRestriction` flag for UCI host bare-king final reply generation.
+7. ChessV.Games\Rules\Move50Rule.cs:
+   - Fixed off-by-one ply indexing (`ply <= 1 ? gameHistoryCounter[Game.GameMoveNumber] : searchStackCounter[ply - 1]`).
+8. ChessV.Games\Rules\RepetitionDrawRule.cs:
+   - Fixed false 2-fold repetition draw bug (scan `searchStackHashes` from `ply - 2` downward) and added `ClearGameState()`, `PositionLoaded()`, and `MoveTakenBackHandler()`.
+
+Newly Added in This Audit:
+None (128 MB Hash already verified working).
+
+User Help Needed:
+None.

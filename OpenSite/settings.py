@@ -42,6 +42,7 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'Media')
 INSTALLED_APPS = [
     'OpenBench',
     'OpenBench.templatetags',
+    'CSRL',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -91,8 +92,23 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': os.path.join(BASE_DIR, 'db.sqlite3'),
-    }
+    },
+    'csrl': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': os.path.join(BASE_DIR, 'csrl.sqlite3'),
+        'OPTIONS': {
+            'timeout': 20,
+        },
+    },
 }
+
+DATABASE_ROUTERS = ['CSRL.db_router.CSRLRouter']
+
+# CSRL settings (all configurable via environment variables)
+CSRL_WORKER_TOKEN = os.environ.get('CSRL_WORKER_TOKEN', '')
+# 'none' (recommended for PythonAnywhere free 512MB quota), 'compact', or 'full'
+CSRL_STORE_PGN = os.environ.get('CSRL_STORE_PGN', 'none')
+CSRL_BATCH_LEASE_MINUTES = int(os.environ.get('CSRL_BATCH_LEASE_MINUTES', '45'))
 
 
 # Password validation

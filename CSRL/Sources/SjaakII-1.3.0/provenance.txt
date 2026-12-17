@@ -1,0 +1,53 @@
+Engine / Version
+----------------
+Sjaak II 1.3.0 (`SjaakII-1.3.0`) — **CSRL Ordo Anchor (2093.0)**
+- `CMakeLists.txt` sets `SJAAKIIVERSION = "1.3.0"` (`id name Sjaak II 1.3.0 (x86_64)`)
+- Corresponding binary: `C:\Users\ckbao\Downloads\CSRL\Engines\SjaakII130\SjaakII-130.exe`
+
+Original Internet Source
+------------------------
+- Homepage / Downloads:
+  - http://www.eglebbk.dds.nl/program/chess-index.html
+  - http://www.eglebbk.dds.nl/program/chess-download.html
+- Exact Source Tarball:
+  - http://www.eglebbk.dds.nl/program/download/sjaakii-1.3.0-src.tar.gz
+  - SHA256: `BAEB912665550D6BDAE0E98A243CD6B4E5B94D4F8D26E6CB670CF85B8EF87CE4`
+- Author: Evert Glebbeek (`eglebbk@dds.nl`)
+- License: GNU General Public License v3.0 (`COPYING`), except `src/misc/genrand.c` (GPL v2.0) and `src/misc/cfgpath.c` / `include/cfgpath.h` (Public Domain) per `README`.
+- Verification: `variants.txt` in this tarball matches `C:\Users\ckbao\Downloads\CSRL\Engines\SjaakII130\variants.txt` byte-for-byte (SHA256 `8390DE3F679FA5831320FC2344B996A1061E9771176AFC329FD0CB683E6E72A7`).
+
+NNUE Weights
+------------
+- N/A (classical / handcrafted evaluation only).
+
+128 MB Hash Support
+-------------------
+- UCI `option name Hash type spin default 48 min 1 max 4096` and XBoard `feature memory=1` / `memory <MB>`.
+- Upstream Issues Found:
+  1. `src/hash/hashtable.c` and `src/hash/evalhash.c` index entries via bitmask `key & (nelem - 1)`, which requires `nelem` to be a power of 2. XBoard `memory` (used in the original CSRL Ordo calibration runs) rounded `nelem` down to `4,194,304` (`2^22`), whereas UCI `setoption name Hash` did not (`Hash=128` yielded `5,373,952` = `0x520000` entries -> mask `0x51FFFF`, leaving ~90% of the table unreachable and capping `hashfull` at `97‰`).
+  2. XBoard `memory` parsed `unsigned long int memory_size` (32-bit on Windows LLP64, overflowing at `>= 4096` MB) and lacked a lower floor on `nelem`.
+- Patches Applied (`src/xboard.cc`):
+  - Added power-of-two rounding (`nelem >= 16` floor so `eval_table = hash_size / 16 >= 1`) to UCI `setoption name Hash`, aligning UCI `Hash=128` (`4,194,304` × 24 B = 96 MiB TT + `262,144` × 8 B = 2 MiB eval hash) with XBoard `memory 128` (and the Ordo anchor's XBoard hash geometry).
+  - Changed XBoard `memory` to `unsigned long long` with `nelem >= 16` floor.
+
+Code Review Findings & Patches Applied
+--------------------------------------
+Patches applied on 2026-12-16 (strictly limited to `patches.txt` §1a, §1b, §1c, §1e; search heuristics and evaluation of the 2093.0 Ordo anchor are completely untouched):
+1. `CMakeLists.txt` (§1a): Updated `cmake_minimum_required(VERSION 2.4 FATAL_ERROR)` -> `3.5` for CMake 4.x compatibility, guarded `if(M_LIB)` for Windows MinGW, and guarded `pod2man`/`gzip` `POST_BUILD` / manpage install behind `find_program`.
+2. `include/board.h`, `include/game.h`, `include/variants.h`, `src/xboard.cc` (§1c):
+   - Widened `int8_t fifty_counter;` -> `int16_t` in `board.h` (`unmake_info_t` and `board_t`), and `int8_t fifty_limit;` / `fifty_scale_limit;` -> `int16_t` in `game.h`, fixing signed 8-bit overflow at halfmove `128`.
+   - Added `game->fifty_limit = 140;` in `create_shatranj_game()` (`variants.h`) so Shatranj enforces the 70-move rule (140 half-moves instead of the Chess default 101).
+   - Updated XBoard `SEARCH_GAME_ENDED_50_MOVE` message to `1/2-1/2 {%d-move rule}\n` (`70-move rule` for Shatranj).
+3. `src/xboard.cc` (§1e): Set `my_colour = game->get_side_to_move();` at the start of UCI `go`. Previously `my_colour` remained initialized to `BLACK`, causing Sjaak II to read `btime`/`binc` instead of `wtime`/`winc` whenever playing White in UCI mode (verified on `SjaakII-130.exe`: `wtime=10 btime=60000` burned 2,531 ms!).
+4. `include/search.h` & `src/xboard.cc` (§1b): In `think()`, when `uci_output` is active and `state` is a rule-based end state (`REPEAT`, `50_MOVE`, `INSUFFICIENT`, `LOSEBARE`, `WINBARE`), generate legal moves and continue searching if `movelist.num_moves > 0`; if `think() != SEARCH_OK` (0 legal moves, e.g. mate/stalemate), emit `bestmove 0000\n` instead of hanging silently without a `bestmove`.
+
+Other checks (no patch needed):
+- Stalemate: `create_shatranj_game()` sets `stale_score = -LEGALWIN` (loss for side to move / win for delivering side).
+- Bare king / counter-baring: `RF_USE_BARERULE` + `bare_king_score = -LEGALWIN`; search allows counter-baring captures into `K vs K` `LEGALDRAW` (`material_draw()`).
+- Promotion & FENs: Uses `'q'` promotion suffix (`b7b8q`) and `B`/`Q` for Alfil/Ferz; `setup_fen_position()` parses both 4-field Shatranj FENs and 6-field DFR FENs (`... w - - 0 1`).
+- Protocol & I/O: Unbuffered stdout/stdin (`setvbuf(..., _IONBF, 0)`), clean `rc=0` exit on `quit` and stdin EOF (`!fgets(...)` + `PeekNamedPipe` break in `keypressed.c`), Windows text-mode `\r\n` output (`CRLF=true`).
+- Build & live verification: Compiled cleanly in temp dir with MSYS2 MinGW GCC 15.1.0 (`-O3 -msse4.2 -static`); verified UCI/XBoard EOF exit (`rc=0`), `Hash=128` (`hashfull 248‰`), White `wtime`/`btime` fix (`wtime=60000 btime=10` 2104 ms vs `wtime=10 btime=60000` 18 ms), `hm=102`/`128`/`139` playable, `hm=140` `score cp 0` (UCI) and `1/2-1/2 {70-move rule}` (XBoard), stalemate delivery (`g1g2`, `score cp 16000`), `bestmove 0000` on 0 legal moves, `bare_cant_cap` (`e1d1`), `counter_bare` (`e1e2`), DFR FENs, and 0 stray processes. Zero build artifacts remain in this folder.
+
+User Help Needed
+----------------
+- Synced & rebuilt `C:\Users\ckbao\Downloads\CSRL\Engines\SjaakII130\SjaakII-130.exe` on 2026-12-17 (also compiled & verified on Linux x86_64). Ensure UCI match runner configs pass `{"UCI_Variant": "shatranj"}`.

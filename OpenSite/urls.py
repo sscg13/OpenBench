@@ -6,6 +6,7 @@ import OpenBench.urls
 
 urlpatterns = [
     path(r'admin/', admin.site.urls),
+    path(r'csrl/', include('CSRL.urls')),
     path(r'', include(OpenBench.urls.urlpatterns)),
 ]
 

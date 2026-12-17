@@ -1,0 +1,17 @@
+# Build artifacts & weights inside CSRL/Sources
+bin/
+obj/
+.vs/
+*.user
+*.o
+*.obj
+*.a
+*.exe
+*.pdb
+*.nnue
+*.orig
+*.depend
+*.ltrans*
+*.lto_wrapper_args
+*.wpa.args.*
+__pycache__/

@@ -1,0 +1,33 @@
+Engine / Version: Oranj 0.1.2
+Original Internet Source:
+- Upstream Repository: https://github.com/Ciekce/oranj (commit bbdba376c147, version.txt: 0.1.2)
+- OpenBench/CSRL Mirror: https://github.com/sscg13/oranj (per C:\Users\ckbao\Downloads\OpenBench\Engines\Oranj.json)
+- Author: Ciekce (Conor Anstey)
+- License: GNU General Public License v3.0 (GPL-3.0; LICENSE file present)
+- Notes: Upstream repo has no git release tags; commit bbdba376c147 ("fix makefile", 2025-01-01) corresponds to 0.1.2. Local Makefile sets PGO = off.
+
+NNUE Weights:
+- Applicable: Yes (embedded via incbin at compile time; EvalFile default <internal>)
+- Filename: spj_net008.nnue (197,504 bytes)
+- SHA256: B01A25610E804CB6291FC503EFFCED7DCD093A3845D34A09F33D3F52600B38B9
+- Obtain From: https://github.com/Ciekce/oranj-nets/releases/download/spj_net008/spj_net008.nnue (auto-downloaded by Makefile if absent)
+- Local Archive Copy: C:\Users\ckbao\Downloads\CSRL\Sources\Oranj-0.1.2\spj_net008.nnue
+
+128 MB Hash Support:
+- Verified Mechanism: UCI option `Hash` (type spin, default 128, min 1, max 131072 MiB) in `src/ttable.h` (`DefaultTtSizeMib = 128`, `TtSizeMibRange{1, 131072}`) and `src/uci.cpp`. `TTable::resize` / `finalize` allocates `mib * 1024 * 1024 / sizeof(Cluster)` 32-byte clusters and clears via `TTable::clear()`.
+- Patch Applied for Hash: None needed (natively defaults to 128 MB and honors `setoption name Hash value 128`).
+
+Code Review Findings & Patches Applied:
+- Patched `src/position/position.cpp` (line 752): changed `if (halfmove >= 100)` back to `if (halfmove >= 140)` to restore Shatranj 70-move rule compliance (matching upstream commit 3a0734889c0c; local copy had previously been downgraded to 100 for WinBoard 50-move adjudication).
+- Verified clean (no patch needed):
+  - Stalemate: `src/search.cpp` returns `-ScoreMate + ply` when `legalMoves == 0` (loss for side to move / win for delivering side).
+  - Bare King / Counter-baring: `Position::isBareKingWin()` and `Position::isDrawn()` KK check handle bare king and 1-ply counter-baring correctly.
+  - Protocol/I/O: `UciHandler::run()` uses `for (std::string line{}; std::getline(std::cin, line);)` and exits 0 cleanly on `quit` and stdin EOF; flushes output with `std::endl`.
+  - Build verification: Test-built with `make EXE=oranj-test` (using copied `spj_net008.nnue`), verified EOF exit, `Hash=128`, stalemate (`bestmove g3f2`), `halfmove=110` non-draw, and `halfmove=140` draw (`score cp 0`); cleaned all `.nnue`/`.exe` artifacts afterward.
+- Untouched items (outside patch scope / disallowed):
+  - `EnableWeirdTCs` defaults to `false` (intentional UCI option; returns `bestmove 0000` on `movestogo != 0` or `increment == 0` unless `setoption name EnableWeirdTCs value true` is sent).
+  - FEN/UCI move notation accepts standard Shatranj UCI (`b`/`q`, `q` promotion); does not accept `'a'`/`'f'`.
+  - `src/eval/eval.h` halfmove scaling (`200 - pos.halfmove()`) left untouched per `patches.txt`.
+
+User Help Needed:
+- Sync the 70-move rule patch (`src/position/position.cpp`) to `C:\Users\ckbao\Downloads\CSRL\Sources\Oranj-0.1.2\` and rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Oranj\Oranj-012.exe` before running tournaments under 70-move rules.

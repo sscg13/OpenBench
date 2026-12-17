@@ -1,0 +1,26 @@
+Engine/Version:
+Tilted 28 (Shatranj engine, BMI2/POPCNT)
+
+Original Internet Source:
+- Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+
+NNUE Weights:
+N/A (classical hand-crafted evaluation)
+
+128 MB Hash Support:
+FIXED 128 MiB HARDCODED TT (UCI `Hash` OPTION MISSING / `setoption` IGNORED).
+- `STiltedSearchEvalV4.cpp` allocates `ttable = new TTentry[3355443];` (`sizeof(TTentry) == 40` bytes -> `3,355,443 * 40 = 134,217,720` bytes = 128 MiB), clears all `3355443` entries in `eraseTransposeTable()`, and indexes via `% 3355443`.
+- `STiltedDriverV3.cpp` does NOT advertise `option name Hash` and ignores `setoption` (`continue`).
+- Live test on `Tilted-Archive/Tilted-28.exe` (`uci / setoption name Hash value 128 / isready / position startpos / go depth 3 / quit`) runs using the fixed 128 MiB table (`bestmove c2c3`).
+
+All Patches Applied (historically in CSRL/Sources):
+- Clean stdin EOF termination (`std::getline` + `\r` strip) and flushed UCI output (`std::endl`).
+- `STiltedMoveGenV5.cpp`: `'f'`/`'F'` promotion mapping in `sendMove()`; `readFen()` FEN (`posChars`) + `beginZobristHash()` + `chm[0]` + trailing `moves ...` parsing.
+- `STiltedSearchEvalV4.cpp` & `STiltedMoveGenV5.cpp`: `std::chrono::steady_clock` timing; `kingBare()` bare-king rules; `bestMove == 0` -> `bestmove 0000` fallback; `tTime`/`tDepth` clamping.
+
+Newly Added in This Audit:
+None applied yet (prepared patch script at `C:\Users\ckbao\.gemini\antigravity\brain\79292b4b-aa4b-41f2-8e33-e5788de45eaa\scratch\patch_tilted.py` was blocked on unsandboxed command permission timeout).
+
+User Help Needed:
+Approve/run dynamic `Hash` UCI option patch (`option name Hash type spin default 128 min 1 max 2048` and `setoption name Hash value <MB>` resizing via `Engine::resizeTT(int)`) and rebuild `Tilted-28.exe` into `C:\Users\ckbao\Downloads\CSRL\Engines\Tilted-Archive\` with `g++ -O3 -mbmi2 -mpopcnt -static` if dynamic `Hash` resizing is desired (or use as-is for fixed 128 MiB when runner ignores missing `Hash` option).

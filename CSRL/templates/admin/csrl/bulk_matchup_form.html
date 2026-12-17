@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<form method="post" novalidate>
+    {% csrf_token %}
+    <table>
+        {{ form.as_table }}
+    </table>
+    <div style="margin-top: 16px;">
+        <input type="submit" value="{{ submit_label }}" class="default">
+        <a href="{% url 'admin:CSRL_matchup_changelist' %}" style="margin-left: 12px;">Cancel</a>
+    </div>
+</form>
+{% endblock %}

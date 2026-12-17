@@ -1,0 +1,320 @@
+import datetime
+import json
+import os
+import tempfile
+
+from django.core.management import call_command
+from django.test import Client, TestCase, override_settings
+from django.utils import timezone
+
+from CSRL.models import (
+    Engine,
+    EngineFamily,
+    Game,
+    HeadToHead,
+    Matchup,
+    RatingEntry,
+    RatingList,
+    WorkBatch,
+    Worker,
+)
+from CSRL.ordo import build_ordo_payload
+
+SAMPLE_RATINGS_TXT = """
+   # PLAYER          :  RATING  ERROR  POINTS  PLAYED   (%)
+   1 Prolix 1.0      :  2100.0   25.5    14.0      20    70
+   2 Nebiyu 1.6      :  1950.0   ----     6.0      20    30
+
+White advantage = +22.50 +/- 12.00
+Draw rate (equal opponents) = 18.50 % +/- 4.20
+"""
+
+SAMPLE_MATCHUP_TXT = """
+  1) Prolix 1.0      : 20 (+12,=4,-4), 70.0 %
+     vs.                       : games (  +,  =,  -),   (%) :   Diff,    SD, CFS (%)
+     Nebiyu 1.6                :    20 ( 12,  4,  4),  70.0 : +150.0,  25.5,  100.0
+
+  2) Nebiyu 1.6      : 20 (+4,=4,-12), 30.0 %
+     vs.                       : games (  +,  =,  -),   (%) :   Diff,    SD, CFS (%)
+     Prolix 1.0                :    20 (  4,  4, 12),  30.0 : -150.0,  25.5,    0.0
+"""
+
+
+@override_settings(CSRL_WORKER_TOKEN='secret-test-token', CSRL_STORE_PGN='none')
+class CSRLWorkflowTests(TestCase):
+    databases = {'default', 'csrl'}
+
+    def setUp(self):
+        self.client = Client()
+        self.auth = {'HTTP_AUTHORIZATION': 'Bearer secret-test-token'}
+
+        self.fam_prolix = EngineFamily.objects.create(name='Prolix')
+        self.fam_nebiyu = EngineFamily.objects.create(name='Nebiyu')
+
+        self.eng_prolix = Engine.objects.create(
+            family=self.fam_prolix,
+            name='Prolix 1.0',
+            protocol=Engine.PROTOCOL_UCI,
+            options={'UCI_Variant': 'shatranj'},
+            platforms=['windows', 'linux'],
+        )
+        self.eng_nebiyu = Engine.objects.create(
+            family=self.fam_nebiyu,
+            name='Nebiyu 1.6',
+            protocol=Engine.PROTOCOL_XBOARD,
+            platforms=['windows'],
+        )
+        self.rlist = RatingList.objects.create(
+            name='CSRL 1m+1s',
+            slug='1m-1s',
+            time_control='60+1',
+            hash_mb=128,
+            anchor_engine=self.eng_nebiyu,
+            anchor_elo=1950.0,
+            reference_nps=1000000,
+            default_batch_pairs=2,
+            is_default=True,
+        )
+        self.matchup = Matchup.objects.create(
+            rating_list=self.rlist,
+            engine_a=self.eng_prolix,
+            engine_b=self.eng_nebiyu,
+            target_pairs=4,
+            priority=10,
+        )
+
+    def _post_json(self, url, payload, headers=None):
+        return self.client.post(
+            url,
+            data=json.dumps(payload),
+            content_type='application/json',
+            **(headers if headers is not None else self.auth),
+        )
+
+    def test_auth_required(self):
+        resp = self._post_json('/csrl/api/worker/register/', {'worker_name': 'pc1'}, headers={})
+        self.assertEqual(resp.status_code, 401)
+
+        with override_settings(CSRL_WORKER_TOKEN=''):
+            resp = self._post_json('/csrl/api/worker/register/', {'worker_name': 'pc1'})
+            self.assertEqual(resp.status_code, 503)
+
+    def test_platform_and_protocol_filtering_and_clock_scaling(self):
+        # Linux worker cannot claim a matchup containing Windows-only Nebiyu
+        resp = self._post_json('/csrl/api/work/claim/', {
+            'worker_name': 'linux-box',
+            'platform': 'linux',
+            'protocols': ['uci', 'xboard'],
+            'bench_nps': 500000,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.json()['work'])
+
+        # Windows worker with UCI-only runner (fastshatranj) also skips xboard matchup
+        resp = self._post_json('/csrl/api/work/claim/', {
+            'worker_name': 'win-uci-only',
+            'platform': 'windows',
+            'protocols': ['uci'],
+            'bench_nps': 500000,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.json()['work'])
+
+        # Windows worker with cutechess (uci + xboard) claims 2 pairs with 2x scaled TC
+        resp = self._post_json('/csrl/api/work/claim/', {
+            'worker_name': 'win-box',
+            'platform': 'windows',
+            'protocols': ['uci', 'xboard'],
+            'bench_nps': 500000,
+        })
+        self.assertEqual(resp.status_code, 200)
+        work = resp.json()['work']
+        self.assertIsNotNone(work)
+        self.assertEqual(work['start_pair_idx'], 0)
+        self.assertEqual(work['pair_count'], 2)
+        self.assertEqual(work['rating_list']['clock_scale'], 2.0)
+        self.assertEqual(work['rating_list']['scaled_time_control'], '120+2')
+
+    def test_lease_expiry_reclaim_and_submit(self):
+        # Claim batch #1 on worker A
+        claim1 = self._post_json('/csrl/api/work/claim/', {
+            'worker_name': 'win-a',
+            'platform': 'windows',
+            'protocols': ['uci', 'xboard'],
+        }).json()['work']
+        batch_id = claim1['batch_id']
+
+        # Force lease expiry
+        WorkBatch.objects.filter(id=batch_id).update(
+            expires_at=timezone.now() - datetime.timedelta(minutes=5)
+        )
+
+        # Worker B reclaims the exact same opening slice (0..1)
+        claim2 = self._post_json('/csrl/api/work/claim/', {
+            'worker_name': 'win-b',
+            'platform': 'windows',
+            'protocols': ['uci', 'xboard'],
+        }).json()['work']
+        self.assertEqual(claim2['batch_id'], batch_id)
+        self.assertEqual(claim2['start_pair_idx'], 0)
+
+        # Heartbeat succeeds
+        hb = self._post_json('/csrl/api/work/heartbeat/', {
+            'worker_name': 'win-b',
+            'batch_id': batch_id,
+        })
+        self.assertEqual(hb.status_code, 200)
+        self.assertTrue(hb.json()['ok'])
+
+        # Submit 4 games (2 pairs) with PGN text; CSRL_STORE_PGN='none' should leave pgn_gz NULL
+        games_payload = [
+            {
+                'pair_idx': 0, 'game_in_pair': 0,
+                'white_id': self.eng_prolix.id, 'black_id': self.eng_nebiyu.id,
+                'result': '1-0', 'termination': 'mate', 'ply_count': 61,
+                'pgn': '[White "Prolix 1.0"]\n[Black "Nebiyu 1.6"]\n[Result "1-0"]\n\n1. e3 {+0.20/12} 1-0',
+            },
+            {
+                'pair_idx': 0, 'game_in_pair': 1,
+                'white_id': self.eng_nebiyu.id, 'black_id': self.eng_prolix.id,
+                'result': '1/2-1/2', 'termination': 'repetition', 'ply_count': 80,
+                'pgn': '[White "Nebiyu 1.6"]\n[Black "Prolix 1.0"]\n[Result "1/2-1/2"]\n\n1. d3 1/2-1/2',
+            },
+            {
+                'pair_idx': 1, 'game_in_pair': 0,
+                'white_id': self.eng_prolix.id, 'black_id': self.eng_nebiyu.id,
+                'result': '0-1', 'termination': 'bare_king', 'ply_count': 94,
+            },
+            {
+                'pair_idx': 1, 'game_in_pair': 1,
+                'white_id': self.eng_nebiyu.id, 'black_id': self.eng_prolix.id,
+                'result': '0-1', 'termination': 'mate', 'ply_count': 72,
+            },
+        ]
+        sub = self._post_json('/csrl/api/work/submit/', {
+            'worker_name': 'win-b',
+            'platform': 'windows',
+            'batch_id': batch_id,
+            'games': games_payload,
+        })
+        self.assertEqual(sub.status_code, 200)
+        self.assertEqual(sub.json()['games_saved'], 4)
+        self.assertEqual(Game.objects.count(), 4)
+        self.assertTrue(all(g.pgn_gz is None for g in Game.objects.all()))
+
+        self.matchup.refresh_from_db()
+        self.assertEqual(self.matchup.wins_a, 2)
+        self.assertEqual(self.matchup.draws, 1)
+        self.assertEqual(self.matchup.wins_b, 1)
+        self.assertEqual(self.matchup.completed_pairs, 2)
+
+        # Duplicate submission is idempotent
+        dup = self._post_json('/csrl/api/work/submit/', {
+            'worker_name': 'win-b',
+            'batch_id': batch_id,
+            'games': games_payload,
+        })
+        self.assertEqual(dup.status_code, 200)
+        self.assertTrue(dup.json().get('duplicate'))
+        self.assertEqual(Game.objects.count(), 4)
+
+    def test_compact_pgn_storage_and_prune(self):
+        with override_settings(CSRL_STORE_PGN='compact'):
+            work = self._post_json('/csrl/api/work/claim/', {
+                'worker_name': 'win-c',
+                'platform': 'windows',
+                'protocols': ['uci', 'xboard'],
+            }).json()['work']
+            self._post_json('/csrl/api/work/submit/', {
+                'worker_name': 'win-c',
+                'batch_id': work['batch_id'],
+                'games': [
+                    {
+                        'pair_idx': 0, 'game_in_pair': 0,
+                        'white_id': self.eng_prolix.id, 'black_id': self.eng_nebiyu.id,
+                        'result': '1-0',
+                        'pgn': '[White "Prolix 1.0"]\n\n1. e3 {+0.50/15 1.2s} d6 {+0.10/14} 1-0',
+                    },
+                ],
+            })
+        g = Game.objects.first()
+        self.assertIsNotNone(g.pgn_gz)
+        self.assertNotIn('+0.50/15', g.get_pgn())
+
+        # Download endpoint works while stored
+        dl = self.client.get(f'/csrl/game/{g.id}/pgn/')
+        self.assertEqual(dl.status_code, 200)
+
+        # Prune clears pgn_gz while keeping the Game row
+        call_command('csrl_prune_pgns', keep_latest=0)
+        g.refresh_from_db()
+        self.assertIsNone(g.pgn_gz)
+        self.assertEqual(Game.objects.count(), 1)
+
+    def test_export_publish_and_public_views(self):
+        Game.objects.create(
+            rating_list=self.rlist,
+            white=self.eng_prolix,
+            black=self.eng_nebiyu,
+            result=Game.RESULT_WHITE,
+        )
+        self.rlist.needs_recalc = True
+        self.rlist.save(update_fields=['needs_recalc'])
+
+        # Export compact games for offloaded Ordo
+        exp = self.client.get('/csrl/api/ratings/1m-1s/export/', **self.auth)
+        self.assertEqual(exp.status_code, 200)
+        exp_data = exp.json()
+        self.assertTrue(exp_data['rating_list']['needs_recalc'])
+        self.assertEqual(len(exp_data['games']), 1)
+        self.assertEqual(exp_data['games'][0][2], 1)
+
+        # Publish parsed Ordo output
+        payload = build_ordo_payload(SAMPLE_RATINGS_TXT, SAMPLE_MATCHUP_TXT)
+        pub = self._post_json('/csrl/api/ratings/1m-1s/publish/', payload)
+        self.assertEqual(pub.status_code, 200)
+        self.assertEqual(pub.json()['entries_updated'], 2)
+        self.assertEqual(pub.json()['h2h_updated'], 2)
+
+        self.rlist.refresh_from_db()
+        self.assertFalse(self.rlist.needs_recalc)
+        self.assertAlmostEqual(self.rlist.draw_rate, 18.5)
+        self.assertAlmostEqual(self.rlist.white_advantage, 22.5)
+
+        # Public pages and JSON endpoint all render cleanly
+        for url in [
+            '/csrl/',
+            '/csrl/?view=full',
+            '/csrl/list/1m-1s/',
+            f'/csrl/list/1m-1s/engine/{self.eng_prolix.slug}/',
+            f'/csrl/list/1m-1s/family/{self.fam_prolix.slug}/',
+            '/csrl/queue/',
+            '/csrl/api/ratings/data.json',
+            '/csrl/api/ratings/1m-1s/data.json',
+        ]:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f'Expected 200 for {url}')
+
+    def test_import_data_json_and_pgn_commands(self):
+        payload = build_ordo_payload(SAMPLE_RATINGS_TXT, SAMPLE_MATCHUP_TXT)
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = os.path.join(tmp, 'data.json')
+            with open(json_path, 'w', encoding='utf-8') as fh:
+                json.dump(payload, fh)
+            call_command('csrl_import_data_json', json_path, list_slug='imported-list', list_name='Imported')
+            self.assertEqual(RatingEntry.objects.filter(rating_list__slug='imported-list').count(), 2)
+            self.assertEqual(HeadToHead.objects.filter(rating_list__slug='imported-list').count(), 2)
+
+            pgn_path = os.path.join(tmp, 'hist.pgn')
+            with open(pgn_path, 'w', encoding='utf-8') as fh:
+                fh.write('[White "Prolix 1.0"]\n[Black "Nebiyu 1.6"]\n[Result "1-0"]\n\n1. e3 1-0\n\n')
+            call_command('csrl_import_pgn', pgn_path, '--list', 'imported-list', '--store-pgn', 'none')
+            self.assertEqual(Game.objects.filter(rating_list__slug='imported-list').count(), 1)
+
+    def test_database_isolation(self):
+        from django.db import connections
+        default_tables = set(connections['default'].introspection.table_names())
+        csrl_tables = set(connections['csrl'].introspection.table_names())
+        self.assertFalse(any(t.startswith('CSRL_') for t in default_tables))
+        self.assertTrue(any(t.startswith('CSRL_') for t in csrl_tables))
+        self.assertFalse(any(t.startswith('OpenBench_') for t in csrl_tables))

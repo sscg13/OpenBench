@@ -1,0 +1,30 @@
+Engine/Version:
+Dabbaba 4.18 Pelle JA (WinBoard port by Jim Ablett)
+
+Original Internet Source:
+- Author: Jens Baek Nielsen (http://www.jens-musik.dk/dabbaba.htm, http://www.jens-musik.dk/DABBABA.ZIP, http://www.jens-musik.dk/DABBABA.C)
+- WinBoard Build / Archive: Jim Ablett (http://homepages.tesco.net/henry.ablett/jims.html; archived at https://calc.biokirr.com/chess/engines/Jim-Ablett/DABBABA/ARCHIVE/)
+
+NNUE Weights:
+N/A (classical hand-crafted evaluation)
+
+128 MB Hash Support:
+SUPPORTED AND VERIFIED (PATCHED IN THIS AUDIT).
+- Historically hardcoded `HASHELEM = 256*256*8 = 524,288` entries (`compa[524288]` = 10 MiB + `farp` = 20 MiB), did not advertise `feature memory=1`, and silently ignored `memory`.
+- Patched `dabbaba-418-ja/src/dabbaba.c` to dynamically allocate `compa` and `farp` via `resize_hash(int mb)` (power-of-2 entries fitting `mb` MiB, defaulting to `HASHELEM = 524,288` when no `memory` command is sent), advertise `memory=1` in `protover`, and resize + `init_hash()` on XBoard `memory <MB>`.
+- Preserved authentic `dabbaba.ini` (`*use_hashtables 78`).
+- Rebuilt `C:\Users\ckbao\Downloads\CSRL\Engines\Dabbaba418\Dabbaba-418.exe` with `gcc -O3 -static ... -lm`.
+- Live verification: `memory 1` -> `1.5 MB` private mem; `memory 128` -> `104.8 MB` private mem (`2,097,152` entries * 52 B = 104 MiB), `feature ... memory=1`, and `move g1f3`.
+
+All Patches Applied (historically vs dabbaba.c.orig + newly added):
+1. Historical Patches:
+   - Normalized CP850 Danish comments to UTF-8; added `#include <conio.h>` and `#define random() rand()`.
+   - Crash/safety: `SetINIKey` NULL guard, `variant_pawnfreeze` typo fix, non-blocking `shop()` in XBoard mode, `tegn` safe buffer.
+   - Shatranj rules & attack/SEE fixes: restored `if (realmoves[ply] equal 0)` (replacing `-80`), stalemate = loss in Shatranj, 70-move rule (`draw50 >= 140`, `unsigned char draw50`), `bare kings (K vs K)` check & XBoard `1-0`/`0-1`/`1/2-1/2` result strings, `find_SEE_value` and `w_check_directions`/`b_check_directions` and `is_move_a_check` Shatranj Ferz/Alfil fixes, `'f'/'e'/'a'` FEN parsing, lowercase promotion emission, suppression of duplicate non-Ferz promotions, `dead_draw`/`probably_draw` `if (variant) return false;`.
+   - XBoard protocol: `reuse=1`, `ping` newline + flush + `continue`, `draw`/`told`/`whispered`/`heardkibitz`/`heardshout`/`heardsshout` fixes, `otim`/`rating` `sscanf`, `setboard` buffer init, `usermove` + promotion parsing, `new` side-to-move reset, clean `quit`/`exit`/EOF teardown.
+   - Fast-TC timing: centisecond `target_cs`/`hard_cs`/`st_cs`/`fischer_inc_cs`, `henttid()` double precision, `timepctmovesofar()`, `st <double>` and `level <mps> <MM:SS> <inc>`, `pc_speed()` bounds (`<= 5000`), frequent node polling (`512`/`4096`), `tpctmsf > 110` escape from `extended_search_this_iteration` lock, `iteration == 1` fallback move capture.
+2. Newly Added in This Audit:
+   - Dynamic TT resizing (`resize_hash`, `feature memory=1`, XBoard `memory <MB>` handler, and `free(compa)`/`free(farp)` cleanup) in `dabbaba-418-ja/src/dabbaba.c` (both OpenBench and CSRL mirrors).
+
+User Help Needed:
+None.

@@ -1,0 +1,117 @@
+{% extends "csrl/base.html" %}
+
+{% block title %}{{ engine.name }} – {{ rlist.name }}{% endblock %}
+
+{% block content %}
+<p class="subtitle"><a href="{% url 'csrl:list' rlist.slug %}">&larr; Back to {{ rlist.name }}</a></p>
+<h1>{% if entry %}#{{ entry.rank }} {% endif %}{{ engine.name }}</h1>
+<p class="subtitle">
+    Protocol: <span class="badge badge-proto">{{ engine.protocol }}</span>
+    {% if engine.family %}
+        · Family: <a href="{% url 'csrl:family' rlist.slug engine.family.slug %}">{{ engine.family.name }}</a>
+    {% endif %}
+    {% if engine.release_date %} · Released {{ engine.release_date }}{% endif %}
+</p>
+
+{% if entry %}
+<div class="stats-grid">
+    <div class="stat-box">
+        <div class="stat-label">Rating</div>
+        <div class="stat-value mono">
+            {{ entry.rating|floatformat:1 }}
+            <span class="muted" style="font-size:0.85rem;">
+                {% if entry.error is not None %}±{{ entry.error|floatformat:1 }}{% else %}(anchor){% endif %}
+            </span>
+        </div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-label">Record (W-D-L)</div>
+        <div class="stat-value mono">+{{ entry.wins }} ={{ entry.draws }} -{{ entry.losses }}</div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-label">Games</div>
+        <div class="stat-value mono">{{ entry.played }}</div>
+    </div>
+    <div class="stat-box">
+        <div class="stat-label">Score</div>
+        <div class="stat-value mono">{{ entry.pct|floatformat:1 }}% ({{ entry.points|floatformat:1 }})</div>
+    </div>
+</div>
+{% endif %}
+
+<h2>Head-to-Head Results</h2>
+<div class="card">
+    {% if opponents %}
+    <table>
+        <thead>
+            <tr>
+                <th class="left">Opponent</th>
+                <th>Games</th>
+                <th>W-D-L</th>
+                <th>Score</th>
+                <th>Elo Diff</th>
+                <th>SD</th>
+                <th>CFS</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for o in opponents %}
+            <tr>
+                <td class="left">
+                    <a href="{% url 'csrl:engine' rlist.slug o.opponent.slug %}">{{ o.opponent.name }}</a>
+                </td>
+                <td class="mono">{{ o.games }}</td>
+                <td class="mono muted">+{{ o.wins }} ={{ o.draws }} -{{ o.losses }}</td>
+                <td class="mono">{{ o.pct|floatformat:1 }}%</td>
+                <td class="mono {% if o.diff > 0 %}pos{% elif o.diff < 0 %}neg{% endif %}">
+                    {% if o.diff > 0 %}+{% endif %}{{ o.diff|floatformat:1 }}
+                </td>
+                <td class="mono muted">{{ o.sd|floatformat:1 }}</td>
+                <td class="mono">{{ o.cfs|floatformat:1 }}%</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No head-to-head data published for this engine yet.</div>
+    {% endif %}
+</div>
+
+{% if recent_games %}
+<h2>Recent Games</h2>
+<div class="card">
+    <table>
+        <thead>
+            <tr>
+                <th class="left">White</th>
+                <th class="left">Black</th>
+                <th>Result</th>
+                <th class="left">Termination</th>
+                <th>Plies</th>
+                <th class="left">Worker</th>
+                <th>PGN</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for g in recent_games %}
+            <tr>
+                <td class="left"><a href="{% url 'csrl:engine' rlist.slug g.white.slug %}">{{ g.white.name }}</a></td>
+                <td class="left"><a href="{% url 'csrl:engine' rlist.slug g.black.slug %}">{{ g.black.name }}</a></td>
+                <td class="mono"><strong>{{ g.result }}</strong></td>
+                <td class="left muted">{{ g.termination|default:"—" }}</td>
+                <td class="mono muted">{{ g.ply_count|default:"—" }}</td>
+                <td class="left muted">{{ g.worker_name|default:"—" }}</td>
+                <td>
+                    {% if g.pgn_gz %}
+                        <a href="{% url 'csrl:game_pgn' g.id %}">PGN</a>
+                    {% else %}
+                        <span class="muted">—</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

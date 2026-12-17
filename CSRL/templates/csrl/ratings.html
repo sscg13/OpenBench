@@ -1,0 +1,106 @@
+{% extends "csrl/base.html" %}
+
+{% block title %}{% if rlist %}{{ rlist.name }} – {% endif %}CSRL Engine Ratings{% endblock %}
+
+{% block content %}
+{% if not rlist %}
+    <h1>CSRL Shatranj Engine Ratings</h1>
+    <div class="card empty">
+        No rating lists configured yet. Import your existing data with
+        <code>python manage.py csrl_import_data_json data.json</code> or create a list in <a href="/admin/CSRL/">Django Admin</a>.
+    </div>
+{% else %}
+    <h1>{{ rlist.name }}</h1>
+    <p class="subtitle">
+        Time control: <strong>{{ rlist.time_control }}</strong> ·
+        Hash: <strong>{{ rlist.hash_mb }} MB</strong> ·
+        Threads: <strong>{{ rlist.threads }}</strong> ·
+        Book: {% if rlist.book_url %}<a href="{{ rlist.book_url }}">{{ rlist.book_name }}</a>{% else %}{{ rlist.book_name }}{% endif %}
+        {% if rlist.last_recalc_at %} · Updated {{ rlist.last_recalc_at|date:"Y-m-d H:i" }} UTC{% endif %}
+    </p>
+
+    <div class="toolbar">
+        <div class="pills">
+            {% if all_lists|length > 1 %}
+                {% for lst in all_lists %}
+                    <a class="pill {% if lst.id == rlist.id %}active{% endif %}" href="{% url 'csrl:list' lst.slug %}">{{ lst.name }}</a>
+                {% endfor %}
+            {% endif %}
+            <a class="pill {% if not show_full %}active{% endif %}" href="{% url 'csrl:list' rlist.slug %}">Best per family</a>
+            <a class="pill {% if show_full %}active{% endif %}" href="{% url 'csrl:list' rlist.slug %}?view=full">Full rankings</a>
+        </div>
+        <div class="pills">
+            <a class="pill" href="{% url 'csrl:queue' %}">Queue ({{ active_matchups_count }})</a>
+            <a class="pill" href="{% url 'csrl:api_data_list' rlist.slug %}">JSON</a>
+        </div>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-box">
+            <div class="stat-label">Engines Shown</div>
+            <div class="stat-value mono">{{ entries|length }}</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-label">Total Games</div>
+            <div class="stat-value mono">{{ total_games }}</div>
+        </div>
+        {% if rlist.draw_rate is not None %}
+        <div class="stat-box">
+            <div class="stat-label">Draw Rate (Equal)</div>
+            <div class="stat-value mono">{{ rlist.draw_rate|floatformat:2 }}% ± {{ rlist.draw_rate_error|floatformat:2 }}%</div>
+        </div>
+        {% endif %}
+        {% if rlist.white_advantage is not None %}
+        <div class="stat-box">
+            <div class="stat-label">White Advantage</div>
+            <div class="stat-value mono">{{ rlist.white_advantage|floatformat:1 }} ± {{ rlist.white_advantage_error|floatformat:1 }}</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        {% if entries %}
+        <table>
+            <thead>
+                <tr>
+                    <th>Rank</th>
+                    <th class="left">Engine</th>
+                    <th class="left">Family</th>
+                    <th>Proto</th>
+                    <th>Rating</th>
+                    <th>Error</th>
+                    <th>W-D-L</th>
+                    <th>Games</th>
+                    <th>Score</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for e in entries %}
+                <tr>
+                    <td class="mono muted">#{{ e.rank }}</td>
+                    <td class="left">
+                        <a href="{% url 'csrl:engine' rlist.slug e.engine.slug %}">{{ e.engine.name }}</a>
+                    </td>
+                    <td class="left">
+                        {% if e.engine.family %}
+                            <a class="muted" href="{% url 'csrl:family' rlist.slug e.engine.family.slug %}">{{ e.engine.family.name }}</a>
+                        {% else %}
+                            <span class="muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td><span class="badge badge-proto">{{ e.engine.protocol }}</span></td>
+                    <td class="mono"><strong>{{ e.rating|floatformat:1 }}</strong></td>
+                    <td class="mono muted">{% if e.error is not None %}±{{ e.error|floatformat:1 }}{% else %}----{% endif %}</td>
+                    <td class="mono muted">+{{ e.wins }} ={{ e.draws }} -{{ e.losses }}</td>
+                    <td class="mono">{{ e.played }}</td>
+                    <td class="mono">{{ e.pct|floatformat:1 }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty">No ratings published for this list yet.</div>
+        {% endif %}
+    </div>
+{% endif %}
+{% endblock %}

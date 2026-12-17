@@ -1,0 +1,30 @@
+Engine / Version: Prolix 02/02/24 (Prolix-020224)
+Original Internet Source:
+- Upstream Repository: https://github.com/sscg13/Prolix
+- Author: Chris Bao (sscg13)
+- License: Not included in this folder (later Prolix releases in the same repo use MIT License)
+- Notes: Pre-GitHub-import release (prior to 2024-12-20 initial GitHub import); archived locally from author's release history. No Makefile included; requires `-std=c++23`.
+
+NNUE Weights:
+- Applicable: No (handcrafted evaluation only; no NNUE network used or embedded).
+
+128 MB Hash Support:
+- Verified Mechanism: Hardcoded static transposition table `TTentry TT[4194304]` with `int TTsize = 4194304` in `Engine.cpp` (`sizeof(TTentry) == 32` bytes -> 4,194,304 * 32 = 134,217,728 bytes = 128 MiB fixed). Does not expose UCI `option name Hash` or XBoard `memory`, and safely ignores `setoption`.
+- Patch Applied for Hash: None needed (already fixed at 128 MB).
+
+Code Review Findings & Patches Applied (`Engine.cpp`):
+- Protocol / EOF Zombie Exit & Flushing:
+  - Added EOF exit checks `if (!getline(cin, ...)) exit(0);` in `uci()` and `xboard()`, and `if (!getline(cin, proto)) return 0;` in `main()` (previously spun infinitely on stdin EOF).
+  - Added `if (xcommand == "quit") exit(0);` in `xboard()`.
+  - Flushed stdout (`<< endl`) on `uciok`, `readyok`, and `feature ... done=1`.
+- Shatranj 70-Move Rule & Halfmove Counter Fixes:
+  - Changed `if ((position >> 1) >= 100)` to `if ((position >> 1) >= 140)` in `alphabeta()`.
+  - Fixed `parseFEN()` halfmove parsing to read multi-digit values (>= 100) instead of truncating to 2 digits.
+  - Removed obsolete 7-bit `& 127` mask in `makenullmove()` and `position &= 0x0003C0FF;` in `makemove()` so halfmove counters >= 128 work cleanly.
+- Build & Live Verification:
+  - Test-built with `clang++ Engine.cpp -O3 -march=native -std=c++23`; verified clean EOF exit in UCI and XBoard, stalemate delivery (`bestmove g3f2`), `halfmove=110` non-draw (`bestmove e1d2`); cleaned `.exe` afterward.
+- Untouched items:
+  - `go depth` is not implemented in this version; HCE/search logic untouched per `patches.txt`.
+
+User Help Needed:
+- Sync `Engine.cpp` to `C:\Users\ckbao\Downloads\CSRL\Sources\Prolix-020224\` and rebuild `C:\Users\ckbao\Downloads\CSRL\Engines\Prolix-Archive\Prolix-020224.exe` with `clang++ Engine.cpp -O3 -march=native -std=c++23`.

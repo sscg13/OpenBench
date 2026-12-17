@@ -4,6 +4,11 @@ Client/*
 credentials
 credentials.*
 db.sqlite3
+csrl.sqlite3
+csrl.sqlite3-wal
+csrl.sqlite3-shm
+CSRLWorker/cache/
+CSRLWorker/pgns/
 
 Scripts/Engines/*
 Scripts/Networks/*
