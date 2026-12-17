@@ -11,8 +11,10 @@ endif
 CC ?= gcc
 CXX ?= g++
 OBJDIR ?= obj
-CFLAGS ?= -O3 -msse4.2 -DSJAAKIIVERSION=\"1.4.1\" -DDATADIR=\"./\" $(CLOCK_DEF) -Iinclude
-CXXFLAGS ?= -O3 -msse4.2 -DSJAAKIIVERSION=\"1.4.1\" -DDATADIR=\"./\" -Iinclude
+CFLAGS ?= -O3 -msse4.2
+CXXFLAGS ?= -O3 -msse4.2
+ALL_CFLAGS := $(CFLAGS) -DSJAAKIIVERSION=\"1.4.1\" -DDATADIR=\"./\" $(CLOCK_DEF) -Iinclude
+ALL_CXXFLAGS := $(CXXFLAGS) -DSJAAKIIVERSION=\"1.4.1\" -DDATADIR=\"./\" -Iinclude
 
 C_SRCS := src/misc/ansi.c src/misc/aligned_malloc.c src/misc/cfgpath.c src/misc/genrand.c src/misc/keypressed.c src/misc/snprintf.c src/misc/softexp.c src/hash/hashkey.c src/hash/hashtable.c src/hash/evalhash.c src/timer/timer.c
 CC_SRCS := src/eval/pst.cc src/rules/game.cc src/rules/move.cc src/rules/san.cc src/rules/squares.cc src/xboard.cc
@@ -27,10 +29,10 @@ $(OBJDIR):
 	mkdir -p $(OBJDIR)
 
 $(OBJDIR)/%.o: %.c | $(OBJDIR)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(ALL_CFLAGS) -c $< -o $@
 
 $(OBJDIR)/%.o: %.cc | $(OBJDIR)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(ALL_CXXFLAGS) -c $< -o $@
 
 $(EXE): $(OBJS)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@

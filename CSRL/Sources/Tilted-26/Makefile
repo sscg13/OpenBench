@@ -5,12 +5,13 @@ else
 endif
 
 CXX ?= g++
-CXXFLAGS ?= -O3 -march=native -std=c++17
+CXXFLAGS ?= -O3 -march=native
+ALL_CXXFLAGS := $(CXXFLAGS) -std=c++17
 
 all: $(EXE)
 
 $(EXE): STiltedDriverV3.cpp STiltedSearchEvalV3.cpp STiltedMoveGenV4.cpp STiltedEngine.cpp STiltedBase.cpp
-	$(CXX) STiltedDriverV3.cpp $(CXXFLAGS) -o $@
+	$(CXX) STiltedDriverV3.cpp $(ALL_CXXFLAGS) -o $@
 
 clean:
 	rm -f $(EXE)
