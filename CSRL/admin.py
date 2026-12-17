@@ -18,27 +18,60 @@ from .models import (
 )
 
 
-class GauntletForm(forms.Form):
+class _BulkMatchupForm(forms.Form):
     rating_list = forms.ModelChoiceField(queryset=RatingList.objects.all())
+    target_pairs = forms.IntegerField(min_value=1, initial=25, help_text='1 pair = 2 reversed-color games')
+    priority = forms.IntegerField(initial=0)
+    book_offset = forms.IntegerField(min_value=0, initial=0)
+    skip_same_family = forms.BooleanField(
+        required=False,
+        initial=True,
+        label='Skip within-family pairings',
+        help_text='Skip matchups where both engines share the same EngineFamily',
+    )
+
+
+class GauntletForm(_BulkMatchupForm):
+    target_pairs = forms.IntegerField(min_value=1, initial=50, help_text='1 pair = 2 reversed-color games')
     challenger = forms.ModelChoiceField(queryset=Engine.objects.filter(active=True))
     opponents = forms.ModelMultipleChoiceField(
         queryset=Engine.objects.filter(active=True),
         widget=forms.CheckboxSelectMultiple,
     )
-    target_pairs = forms.IntegerField(min_value=1, initial=50, help_text='1 pair = 2 reversed-color games')
-    priority = forms.IntegerField(initial=0)
-    book_offset = forms.IntegerField(min_value=0, initial=0)
 
 
-class RoundRobinForm(forms.Form):
-    rating_list = forms.ModelChoiceField(queryset=RatingList.objects.all())
+class RoundRobinForm(_BulkMatchupForm):
+    target_pairs = forms.IntegerField(min_value=1, initial=25, help_text='1 pair = 2 reversed-color games per pairing')
     engines = forms.ModelMultipleChoiceField(
         queryset=Engine.objects.filter(active=True),
         widget=forms.CheckboxSelectMultiple,
     )
-    target_pairs = forms.IntegerField(min_value=1, initial=25, help_text='1 pair = 2 reversed-color games per pairing')
-    priority = forms.IntegerField(initial=0)
-    book_offset = forms.IntegerField(min_value=0, initial=0)
+
+
+def _same_family(eng_a, eng_b):
+    return eng_a.family_id is not None and eng_a.family_id == eng_b.family_id
+
+
+def _create_bulk_matchups(rlist, pairings, cleaned_data):
+    skip_same = bool(cleaned_data.get('skip_same_family', True))
+    created = 0
+    skipped = 0
+    for eng_a, eng_b in pairings:
+        if eng_a.pk == eng_b.pk:
+            continue
+        if skip_same and _same_family(eng_a, eng_b):
+            skipped += 1
+            continue
+        Matchup.objects.create(
+            rating_list=rlist,
+            engine_a=eng_a,
+            engine_b=eng_b,
+            target_pairs=cleaned_data['target_pairs'],
+            priority=cleaned_data['priority'],
+            book_offset=cleaned_data['book_offset'],
+        )
+        created += 1
+    return created, skipped
 
 
 @admin.register(EngineFamily)
@@ -100,19 +133,12 @@ class MatchupAdmin(admin.ModelAdmin):
             if form.is_valid():
                 rlist = form.cleaned_data['rating_list']
                 challenger = form.cleaned_data['challenger']
-                opponents = [e for e in form.cleaned_data['opponents'] if e.pk != challenger.pk]
-                created = 0
-                for opp in opponents:
-                    Matchup.objects.create(
-                        rating_list=rlist,
-                        engine_a=challenger,
-                        engine_b=opp,
-                        target_pairs=form.cleaned_data['target_pairs'],
-                        priority=form.cleaned_data['priority'],
-                        book_offset=form.cleaned_data['book_offset'],
-                    )
-                    created += 1
-                messages.success(request, f'Created {created} gauntlet matchup(s) for {challenger.name}.')
+                pairings = [(challenger, opp) for opp in form.cleaned_data['opponents']]
+                created, skipped = _create_bulk_matchups(rlist, pairings, form.cleaned_data)
+                msg = f'Created {created} gauntlet matchup(s) for {challenger.name}'
+                if skipped:
+                    msg += f' (skipped {skipped} within-family pairing(s))'
+                messages.success(request, msg + '.')
                 return redirect('admin:CSRL_matchup_changelist')
         else:
             form = GauntletForm()
@@ -129,19 +155,12 @@ class MatchupAdmin(admin.ModelAdmin):
             form = RoundRobinForm(request.POST)
             if form.is_valid():
                 rlist = form.cleaned_data['rating_list']
-                engines = list(form.cleaned_data['engines'])
-                created = 0
-                for eng_a, eng_b in combinations(engines, 2):
-                    Matchup.objects.create(
-                        rating_list=rlist,
-                        engine_a=eng_a,
-                        engine_b=eng_b,
-                        target_pairs=form.cleaned_data['target_pairs'],
-                        priority=form.cleaned_data['priority'],
-                        book_offset=form.cleaned_data['book_offset'],
-                    )
-                    created += 1
-                messages.success(request, f'Created {created} round-robin matchup(s).')
+                pairings = combinations(form.cleaned_data['engines'], 2)
+                created, skipped = _create_bulk_matchups(rlist, pairings, form.cleaned_data)
+                msg = f'Created {created} round-robin matchup(s)'
+                if skipped:
+                    msg += f' (skipped {skipped} within-family pairing(s))'
+                messages.success(request, msg + '.')
                 return redirect('admin:CSRL_matchup_changelist')
         else:
             form = RoundRobinForm()

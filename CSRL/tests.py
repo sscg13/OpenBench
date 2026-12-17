@@ -318,3 +318,65 @@ class CSRLWorkflowTests(TestCase):
         self.assertFalse(any(t.startswith('CSRL_') for t in default_tables))
         self.assertTrue(any(t.startswith('CSRL_') for t in csrl_tables))
         self.assertFalse(any(t.startswith('OpenBench_') for t in csrl_tables))
+
+    def test_bulk_matchup_skips_within_family(self):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        staff = User.objects.create_superuser('csrladmin', 'admin@example.com', 'pw123456')
+        self.client.force_login(staff)
+
+        eng_prolix2 = Engine.objects.create(
+            family=self.fam_prolix,
+            name='Prolix 2.0',
+            protocol=Engine.PROTOCOL_UCI,
+        )
+        eng_solo_a = Engine.objects.create(family=None, name='Solo A', protocol=Engine.PROTOCOL_UCI)
+        eng_solo_b = Engine.objects.create(family=None, name='Solo B', protocol=Engine.PROTOCOL_UCI)
+
+        Matchup.objects.all().delete()
+
+        # Round-robin with skip_same_family=on skips (Prolix 1.0, Prolix 2.0), keeps None-family pairs
+        rr_url = '/admin/CSRL/matchup/create-round-robin/'
+        engines = [self.eng_prolix.pk, eng_prolix2.pk, eng_solo_a.pk, eng_solo_b.pk]
+        resp = self.client.post(rr_url, {
+            'rating_list': self.rlist.pk,
+            'engines': engines,
+            'target_pairs': 10,
+            'priority': 0,
+            'book_offset': 0,
+            'skip_same_family': 'on',
+        })
+        self.assertEqual(resp.status_code, 302)
+        pairs = {(m.engine_a_id, m.engine_b_id) for m in Matchup.objects.all()}
+        self.assertEqual(len(pairs), 5)  # C(4,2)=6 minus 1 same-family pair
+        self.assertNotIn((self.eng_prolix.pk, eng_prolix2.pk), pairs)
+        self.assertIn((eng_solo_a.pk, eng_solo_b.pk), pairs)
+
+        # Unchecked allows within-family pairings in gauntlet
+        Matchup.objects.all().delete()
+        g_url = '/admin/CSRL/matchup/create-gauntlet/'
+        resp = self.client.post(g_url, {
+            'rating_list': self.rlist.pk,
+            'challenger': self.eng_prolix.pk,
+            'opponents': [eng_prolix2.pk, self.eng_nebiyu.pk],
+            'target_pairs': 10,
+            'priority': 0,
+            'book_offset': 0,
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(Matchup.objects.count(), 2)
+
+        # Checked skips within-family opponent in gauntlet
+        Matchup.objects.all().delete()
+        resp = self.client.post(g_url, {
+            'rating_list': self.rlist.pk,
+            'challenger': self.eng_prolix.pk,
+            'opponents': [eng_prolix2.pk, self.eng_nebiyu.pk],
+            'target_pairs': 10,
+            'priority': 0,
+            'book_offset': 0,
+            'skip_same_family': 'on',
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(Matchup.objects.count(), 1)
+        self.assertEqual(Matchup.objects.first().engine_b_id, self.eng_nebiyu.pk)
