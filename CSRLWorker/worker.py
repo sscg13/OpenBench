@@ -14,6 +14,7 @@ Features:
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -63,23 +64,61 @@ def download_file(url, dest_path, expected_sha256='', timeout=120):
         if not expected_sha256 or sha256_file(dest_path).lower() == expected_sha256.lower():
             return dest_path
 
-    tmp_path = dest_path + '.part'
+    tmp_path = f'{dest_path}.{os.getpid()}.part'
     print(f'[cache] Downloading {url}')
-    with requests.get(url, stream=True, timeout=timeout) as resp:
-        resp.raise_for_status()
-        with open(tmp_path, 'wb') as fh:
-            for chunk in resp.iter_content(chunk_size=65536):
-                if chunk:
-                    fh.write(chunk)
+    try:
+        with requests.get(url, stream=True, timeout=timeout) as resp:
+            resp.raise_for_status()
+            with open(tmp_path, 'wb') as fh:
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if chunk:
+                        fh.write(chunk)
 
-    if expected_sha256:
-        actual = sha256_file(tmp_path)
-        if actual.lower() != expected_sha256.lower():
-            os.remove(tmp_path)
-            raise RuntimeError(f'SHA-256 mismatch for {url}: expected {expected_sha256}, got {actual}')
+        if expected_sha256:
+            actual = sha256_file(tmp_path)
+            if actual.lower() != expected_sha256.lower():
+                raise RuntimeError(f'SHA-256 mismatch for {url}: expected {expected_sha256}, got {actual}')
 
-    os.replace(tmp_path, dest_path)
+        os.replace(tmp_path, dest_path)
+    except Exception:
+        if os.path.isfile(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
     return dest_path
+
+
+@contextlib.contextmanager
+def _file_lock(lock_path):
+    """Cross-process exclusive advisory lock so parallel workers can share cache/."""
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    with open(lock_path, 'a+b') as fh:
+        if platform.system().lower() == 'windows':
+            import msvcrt
+            while True:
+                try:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 def ensure_executable(path):
@@ -294,6 +333,10 @@ class CSRLWorker:
         resp.raise_for_status()
         return resp.json()
 
+    def _cache_lock(self, key):
+        safe = re.sub(r'[^a-zA-Z0-9._-]+', '_', key)
+        return _file_lock(os.path.join(self.cache_dir, 'locks', f'{safe}.lock'))
+
     def ensure_fastshatranj(self, force_sync=False):
         """Auto-clone/update `fastchess` (`shatranj` branch) and build `fastshatranj`."""
         repo_dir = os.path.join(self.cache_dir, 'fastchess')
@@ -305,28 +348,42 @@ class CSRLWorker:
         should_sync = force_sync or (not bin_path) or (
             not self.no_runner_update and (now - self._last_runner_sync) >= 3600
         )
-        updated = False
-        if should_sync and not (bin_path and self.no_runner_update):
-            print(f'[runner] Checking {self.fastshatranj_repo}@{self.fastshatranj_ref}...')
-            updated = _git_sync_branch(
-                self.fastshatranj_repo,
-                self.fastshatranj_ref,
-                repo_dir,
-                allow_offline=bool(bin_path),
-            )
-            self._last_runner_sync = time.time()
-            bin_path = next((os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))), None)
+        if should_sync:
+            with self._cache_lock('runner_fastshatranj'):
+                bin_path = next(
+                    (os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))),
+                    None,
+                )
+                updated = False
+                if force_sync or (not bin_path) or not self.no_runner_update:
+                    if not (bin_path and self.no_runner_update):
+                        print(f'[runner] Checking {self.fastshatranj_repo}@{self.fastshatranj_ref}...')
+                        updated = _git_sync_branch(
+                            self.fastshatranj_repo,
+                            self.fastshatranj_ref,
+                            repo_dir,
+                            allow_offline=bool(bin_path),
+                        )
+                        self._last_runner_sync = time.time()
+                        bin_path = next(
+                            (os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))),
+                            None,
+                        )
 
-        if updated or not bin_path:
-            make_bin = find_make_binary()
-            jobs = max(1, min(os.cpu_count() or 2, 8))
-            if updated and os.path.isdir(app_dir):
-                subprocess.run([make_bin, '-C', app_dir, 'clean'], capture_output=True)
-            print(f'[runner] Building fastshatranj (-j{jobs}) in {app_dir}...')
-            _run_checked([make_bin, '-C', app_dir, f'-j{jobs}', 'fastshatranj'], label='build fastshatranj')
-            bin_path = next((os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))), None)
-            if not bin_path:
-                raise RuntimeError(f'fastshatranj build succeeded but binary was not found in {app_dir}')
+                if updated or not bin_path:
+                    make_bin = find_make_binary()
+                    jobs = max(1, min(os.cpu_count() or 2, 8))
+                    if updated and os.path.isdir(app_dir):
+                        subprocess.run([make_bin, '-C', app_dir, 'clean'], capture_output=True)
+                    print(f'[runner] Building fastshatranj (-j{jobs}) in {app_dir}...')
+                    _run_checked([make_bin, '-C', app_dir, f'-j{jobs}', 'fastshatranj'], label='build fastshatranj')
+                    bin_path = next(
+                        (os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))),
+                        None,
+                    )
+                    if not bin_path:
+                        raise RuntimeError(f'fastshatranj build succeeded but binary was not found in {app_dir}')
+                ensure_executable(bin_path)
 
         ensure_executable(bin_path)
         ver = _run_checked([bin_path, '-v'], label='fastshatranj -v').stdout.strip().splitlines()[0]
@@ -357,15 +414,19 @@ class CSRLWorker:
         sparse_sources = os.path.join(sparse_repo, 'CSRL', 'Sources')
         now = time.time()
         if not os.path.isdir(sparse_sources) or (not self.no_sources_update and (now - self._last_sources_sync) >= 3600):
-            print(f'[sources] Syncing CSRL/Sources from {self.sources_repo}@{self.sources_ref}...')
-            _git_sync_branch(
-                self.sources_repo,
-                self.sources_ref,
-                sparse_repo,
-                sparse_subpath='CSRL/Sources',
-                allow_offline=os.path.isdir(sparse_sources),
-            )
-            self._last_sources_sync = time.time()
+            with self._cache_lock('openbench_sources'):
+                if not os.path.isdir(sparse_sources) or (
+                    not self.no_sources_update and (time.time() - self._last_sources_sync) >= 3600
+                ):
+                    print(f'[sources] Syncing CSRL/Sources from {self.sources_repo}@{self.sources_ref}...')
+                    _git_sync_branch(
+                        self.sources_repo,
+                        self.sources_ref,
+                        sparse_repo,
+                        sparse_subpath='CSRL/Sources',
+                        allow_offline=os.path.isdir(sparse_sources),
+                    )
+                    self._last_sources_sync = time.time()
         return sparse_sources
 
     def build_from_source(self, eng_info, recipe):
@@ -386,67 +447,75 @@ class CSRLWorker:
         out_bin = os.path.join(eng_dir, out_name)
         stamp_path = os.path.join(eng_dir, '.build_stamp.json')
 
-        stamp = _source_stamp(src_dir)
-        cached_ok = os.path.isfile(out_bin) and os.path.isfile(stamp_path)
-        if cached_ok:
-            try:
-                with open(stamp_path, encoding='utf-8') as fh:
-                    prev = json.load(fh)
-                if prev.get('stamp') == stamp and prev.get('platform') == self.platform:
-                    ensure_executable(out_bin)
-                    self._download_companion_files(eng_info, eng_dir)
-                    return out_bin, eng_dir
-            except (OSError, ValueError):
-                pass
+        with self._cache_lock(f'engine_{slug}'):
+            stamp = _source_stamp(src_dir)
+            cached_ok = os.path.isfile(out_bin) and os.path.isfile(stamp_path)
+            if cached_ok:
+                try:
+                    with open(stamp_path, encoding='utf-8') as fh:
+                        prev = json.load(fh)
+                    if prev.get('stamp') == stamp and prev.get('platform') == self.platform:
+                        ensure_executable(out_bin)
+                        self._download_companion_files(eng_info, eng_dir)
+                        return out_bin, eng_dir
+                except (OSError, ValueError):
+                    pass
 
-        make_bin = find_make_binary()
-        make_cwd = os.path.join(src_dir, recipe.get('make_dir', '.'))
-        jobs = max(1, min(os.cpu_count() or 2, 8))
-        cmd = [make_bin, '-C', make_cwd, f'-j{jobs}']
-        cmd.extend(recipe.get('make_targets') or [])
-        for k, v in (recipe.get('make_vars') or {}).items():
-            cmd.append(f'{k}={v}')
-        if recipe.get('exe_var'):
-            cmd.append(f'{recipe["exe_var"]}={out_bin.replace(chr(92), "/")}')
-        if recipe.get('objdir_var'):
-            obj_dir = os.path.join(self.cache_dir, 'obj', slug)
-            os.makedirs(obj_dir, exist_ok=True)
-            cmd.append(f'{recipe["objdir_var"]}={obj_dir.replace(chr(92), "/")}')
+            make_bin = find_make_binary()
+            make_cwd = os.path.join(src_dir, recipe.get('make_dir', '.'))
+            jobs = max(1, min(os.cpu_count() or 2, 8))
+            cmd = [make_bin, '-C', make_cwd, f'-j{jobs}']
+            cmd.extend(recipe.get('make_targets') or [])
+            for k, v in (recipe.get('make_vars') or {}).items():
+                cmd.append(f'{k}={v}')
+            if recipe.get('exe_var'):
+                cmd.append(f'{recipe["exe_var"]}={out_bin.replace(chr(92), "/")}')
+            if recipe.get('objdir_var'):
+                obj_dir = os.path.join(self.cache_dir, 'obj', slug)
+                os.makedirs(obj_dir, exist_ok=True)
+                cmd.append(f'{recipe["objdir_var"]}={obj_dir.replace(chr(92), "/")}')
 
-        print(f'[build] Compiling {name} from {recipe["source_dir"]}...')
-        try:
-            _run_checked(cmd, label=f'build {name}')
-            if recipe.get('built_rel_path'):
-                built_name = recipe['built_rel_path']
-                candidates = [built_name + '.exe', built_name] if self.platform == 'windows' else [built_name]
-                built_src = next(
-                    (os.path.join(make_cwd, c) for c in candidates if os.path.isfile(os.path.join(make_cwd, c))),
-                    None,
-                )
-                if not built_src:
-                    raise RuntimeError(f'Expected built binary {built_name} not found in {make_cwd}')
-                shutil.copy2(built_src, out_bin)
-        finally:
-            if recipe.get('clean_after') or recipe.get('built_rel_path'):
-                subprocess.run([make_bin, '-C', make_cwd, 'clean'], capture_output=True)
+            in_tree = bool(recipe.get('clean_after') or recipe.get('built_rel_path'))
+            src_lock = (
+                _file_lock(os.path.join(tempfile.gettempdir(), f'csrl_src_{recipe["source_dir"]}.lock'))
+                if in_tree
+                else contextlib.nullcontext()
+            )
+            print(f'[build] Compiling {name} from {recipe["source_dir"]}...')
+            with src_lock:
+                try:
+                    _run_checked(cmd, label=f'build {name}')
+                    if recipe.get('built_rel_path'):
+                        built_name = recipe['built_rel_path']
+                        candidates = [built_name + '.exe', built_name] if self.platform == 'windows' else [built_name]
+                        built_src = next(
+                            (os.path.join(make_cwd, c) for c in candidates if os.path.isfile(os.path.join(make_cwd, c))),
+                            None,
+                        )
+                        if not built_src:
+                            raise RuntimeError(f'Expected built binary {built_name} not found in {make_cwd}')
+                        shutil.copy2(built_src, out_bin)
+                finally:
+                    if in_tree:
+                        subprocess.run([make_bin, '-C', make_cwd, 'clean'], capture_output=True)
 
-        if not os.path.isfile(out_bin):
-            raise RuntimeError(f'Build of {name} did not produce {out_bin}')
+            if not os.path.isfile(out_bin):
+                raise RuntimeError(f'Build of {name} did not produce {out_bin}')
 
-        for item in recipe.get('copy_files') or []:
-            src_file = os.path.join(src_dir, item['src'])
-            dst_file = os.path.join(eng_dir, item.get('dst') or os.path.basename(item['src']))
-            if os.path.isfile(src_file):
-                os.makedirs(os.path.dirname(dst_file), exist_ok=True)
-                shutil.copy2(src_file, dst_file)
+            for item in recipe.get('copy_files') or []:
+                src_file = os.path.join(src_dir, item['src'])
+                dst_file = os.path.join(eng_dir, item.get('dst') or os.path.basename(item['src']))
+                if os.path.isfile(src_file):
+                    os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+                    shutil.copy2(src_file, dst_file)
 
-        ensure_executable(out_bin)
-        self._download_companion_files(eng_info, eng_dir)
+            ensure_executable(out_bin)
+            self._download_companion_files(eng_info, eng_dir)
 
-        with open(stamp_path, 'w', encoding='utf-8') as fh:
-            json.dump({'stamp': stamp, 'platform': self.platform, 'source_dir': recipe['source_dir']}, fh)
+            with open(stamp_path, 'w', encoding='utf-8') as fh:
+                json.dump({'stamp': stamp, 'platform': self.platform, 'source_dir': recipe['source_dir']}, fh)
 
-        return out_bin, eng_dir
+            return out_bin, eng_dir
 
     def _download_companion_files(self, eng_info, eng_dir):
         for fspec in eng_info.get('files') or []:
@@ -476,26 +545,27 @@ class CSRLWorker:
         books_dir = os.path.join(self.cache_dir, 'books')
         os.makedirs(books_dir, exist_ok=True)
         epd_path = os.path.join(books_dir, book_name)
-        if os.path.isfile(epd_path):
+        with self._cache_lock(f'book_{book_name}'):
+            if os.path.isfile(epd_path):
+                return epd_path
+            if not book_url:
+                raise RuntimeError(f'Opening book {book_name} not found locally and no book_url configured')
+
+            filename = os.path.basename(book_url.split('?')[0]) or book_name
+            dl_path = os.path.join(books_dir, filename)
+            download_file(book_url, dl_path, expected_sha256=book_sha)
+
+            if dl_path.lower().endswith('.zip'):
+                with zipfile.ZipFile(dl_path, 'r') as zf:
+                    zf.extractall(books_dir)
+                if not os.path.isfile(epd_path):
+                    # Find any extracted .epd file
+                    for root, _, files in os.walk(books_dir):
+                        for fn in files:
+                            if fn.lower().endswith('.epd'):
+                                return os.path.join(root, fn)
+                    raise RuntimeError(f'Zip {dl_path} did not contain {book_name}')
             return epd_path
-        if not book_url:
-            raise RuntimeError(f'Opening book {book_name} not found locally and no book_url configured')
-
-        filename = os.path.basename(book_url.split('?')[0]) or book_name
-        dl_path = os.path.join(books_dir, filename)
-        download_file(book_url, dl_path, expected_sha256=book_sha)
-
-        if dl_path.lower().endswith('.zip'):
-            with zipfile.ZipFile(dl_path, 'r') as zf:
-                zf.extractall(books_dir)
-            if not os.path.isfile(epd_path):
-                # Find any extracted .epd file
-                for root, _, files in os.walk(books_dir):
-                    for fn in files:
-                        if fn.lower().endswith('.epd'):
-                            return os.path.join(root, fn)
-                raise RuntimeError(f'Zip {dl_path} did not contain {book_name}')
-        return epd_path
 
     def ensure_engine(self, eng_info):
         """Return (exe_path, work_dir) for an engine, resolving local overrides or cached downloads."""
@@ -525,30 +595,31 @@ class CSRLWorker:
             )
 
         eng_dir = os.path.join(self.cache_dir, 'engines', slug)
-        os.makedirs(eng_dir, exist_ok=True)
-        fname = os.path.basename(url.split('?')[0]) or f'{slug}.bin'
-        dl_path = os.path.join(eng_dir, fname)
-        download_file(url, dl_path, expected_sha256=artifact.get('sha256', ''))
+        with self._cache_lock(f'engine_{slug}'):
+            os.makedirs(eng_dir, exist_ok=True)
+            fname = os.path.basename(url.split('?')[0]) or f'{slug}.bin'
+            dl_path = os.path.join(eng_dir, fname)
+            download_file(url, dl_path, expected_sha256=artifact.get('sha256', ''))
 
-        if dl_path.lower().endswith('.zip'):
-            marker = dl_path + '.extracted'
-            if not os.path.isfile(marker):
-                with zipfile.ZipFile(dl_path, 'r') as zf:
-                    zf.extractall(eng_dir)
-                open(marker, 'w').close()
-            exe_rel = artifact.get('exe')
-            if not exe_rel:
-                raise RuntimeError(f'Zip artifact for {name} must specify "exe" relative path')
-            exe_path = os.path.join(eng_dir, exe_rel)
-        else:
-            exe_path = dl_path
+            if dl_path.lower().endswith('.zip'):
+                marker = dl_path + '.extracted'
+                if not os.path.isfile(marker):
+                    with zipfile.ZipFile(dl_path, 'r') as zf:
+                        zf.extractall(eng_dir)
+                    open(marker, 'w').close()
+                exe_rel = artifact.get('exe')
+                if not exe_rel:
+                    raise RuntimeError(f'Zip artifact for {name} must specify "exe" relative path')
+                exe_path = os.path.join(eng_dir, exe_rel)
+            else:
+                exe_path = dl_path
 
-        ensure_executable(exe_path)
+            ensure_executable(exe_path)
 
-        # Download any companion files (e.g. NNUE networks)
-        self._download_companion_files(eng_info, eng_dir)
+            # Download any companion files (e.g. NNUE networks)
+            self._download_companion_files(eng_info, eng_dir)
 
-        return exe_path, eng_dir
+            return exe_path, eng_dir
 
     def build_engine_args(self, eng_info, exe_path, work_dir, hash_mb, threads, use_fastshatranj=False):
         args = [
