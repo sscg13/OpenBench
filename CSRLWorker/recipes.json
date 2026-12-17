@@ -1,0 +1,140 @@
+{
+  "prolix-112223": {
+    "source_dir": "Prolix-112223",
+    "exe_var": "EXE"
+  },
+  "prolix-020224": {
+    "source_dir": "Prolix-020224",
+    "exe_var": "EXE"
+  },
+  "tilted-17": {
+    "source_dir": "Tilted-17",
+    "exe_var": "EXE"
+  },
+  "tilted-18": {
+    "source_dir": "Tilted-18",
+    "exe_var": "EXE"
+  },
+  "tilted-21": {
+    "source_dir": "Tilted-21",
+    "exe_var": "EXE"
+  },
+  "tilted-22": {
+    "source_dir": "Tilted-22",
+    "exe_var": "EXE"
+  },
+  "tilted-24": {
+    "source_dir": "Tilted-24",
+    "exe_var": "EXE"
+  },
+  "tilted-25": {
+    "source_dir": "Tilted-25",
+    "exe_var": "EXE"
+  },
+  "tilted-26": {
+    "source_dir": "Tilted-26",
+    "exe_var": "EXE"
+  },
+  "tilted-27": {
+    "source_dir": "Tilted-27",
+    "exe_var": "EXE"
+  },
+  "tilted-28": {
+    "source_dir": "Tilted-28",
+    "exe_var": "EXE"
+  },
+  "tilted-29": {
+    "source_dir": "Tilted-29",
+    "exe_var": "EXE"
+  },
+  "sjaak-ii-100": {
+    "source_dir": "SjaakII-1.0.0",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR",
+    "copy_files": [
+      {"src": "variants.txt", "dst": "variants.txt"}
+    ]
+  },
+  "sjaak-ii-130": {
+    "source_dir": "SjaakII-1.3.0",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR",
+    "copy_files": [
+      {"src": "variants.txt", "dst": "variants.txt"}
+    ]
+  },
+  "sjaak-ii-141": {
+    "source_dir": "SjaakII-1.4.1",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR",
+    "copy_files": [
+      {"src": "variants.txt", "dst": "variants.txt"}
+    ]
+  },
+  "sjaak-r468": {
+    "source_dir": "Sjaak-468",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR"
+  },
+  "sjaak-r524": {
+    "source_dir": "Sjaak-524",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR"
+  },
+  "dabbaba-150a": {
+    "source_dir": "dabbaba_150a_ja",
+    "exe_var": "EXE",
+    "platforms": ["windows"]
+  },
+  "dabbaba-262": {
+    "source_dir": "dabbaba_262_ja",
+    "exe_var": "EXE",
+    "platforms": ["windows"]
+  },
+  "dabbaba-418": {
+    "source_dir": "dabbaba-418-ja",
+    "exe_var": "EXE"
+  },
+  "dabbaba-567": {
+    "source_dir": "dabbaba-567-ja",
+    "exe_var": "EXE"
+  },
+  "dabbaba-652": {
+    "source_dir": "dabbaba-652-ja",
+    "exe_var": "EXE"
+  },
+  "shatranj-stockfish-012018": {
+    "source_dir": "Shatranj-Stockfish-012018",
+    "make_dir": "src",
+    "make_targets": ["build"],
+    "make_vars": {"ARCH": "x86-64-modern"},
+    "exe_var": "EXE",
+    "clean_after": true
+  },
+  "shatranj-stockfish-012918": {
+    "source_dir": "Shatranj-Stockfish-012918",
+    "make_dir": "src",
+    "make_targets": ["build"],
+    "make_vars": {"ARCH": "x86-64-modern"},
+    "exe_var": "EXE",
+    "clean_after": true
+  },
+  "shatranj-stockfish-042319": {
+    "source_dir": "Shatranj-Stockfish-042319",
+    "make_dir": "src",
+    "make_targets": ["build"],
+    "make_vars": {"ARCH": "x86-64-modern"},
+    "exe_var": "EXE",
+    "clean_after": true
+  },
+  "shamax-48s": {
+    "source_dir": "ShaMax-4.8S",
+    "make_targets": ["shamax"],
+    "make_vars": {"INI_F": "./fmax.ini"},
+    "built_rel_path": "shamax",
+    "copy_files": [
+      {"src": "data/fmax.ini", "dst": "fmax.ini"}
+    ],
+    "clean_after": true
+  }
+}

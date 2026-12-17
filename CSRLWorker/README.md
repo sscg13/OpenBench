@@ -31,16 +31,21 @@
 
 Each worker saves **full PGNs locally** under `CSRLWorker/pgns/<list>/matchup_<id>.pgn` while uploading compact results to the server.
 
+By default, `worker.py` automatically clones/updates and compiles **`fastshatranj`** (from `https://github.com/sscg13/fastchess` branch `shatranj`) and compiles open-source engines from `CSRL/Sources/` using [recipes.json](recipes.json) + each engine's `Makefile` into `CSRLWorker/cache/`:
+
 ```bash
-python CSRLWorker/worker.py \
+git clone --branch shatranj-new --depth 1 https://github.com/sscg13/OpenBench
+pip install requests
+
+python3 OpenBench/CSRLWorker/worker.py \
     --server https://<username>.pythonanywhere.com \
     --token YOUR_CSRL_WORKER_TOKEN \
-    --name desktop-win \
+    --name linux-worker-1 \
     --concurrency 4 \
-    --cutechess /path/to/cutechess-cli \
-    --local-engines local_engines.json \
     --auto-recalc --ordo /path/to/ordo --recalc-sims 200 --recalc-cpus 4
 ```
+
+*(Pass `--fastshatranj /path/to/fastshatranj` to skip building `fastshatranj`, `--cutechess /path/to/cutechess-cli` to use `cutechess-cli`, or `--local-engines local_engines.json` to override specific engines with prebuilt binaries such as Windows-only/closed-source engines.)*
 
 ### Quick `local_engines.json` Example (Optional)
 If you already have your Shatranj engine binaries on disk and don't want to upload zips right away, map engine slugs (or exact engine names) to local paths:

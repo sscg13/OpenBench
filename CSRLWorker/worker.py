@@ -20,6 +20,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import socket
 import stat
 import subprocess
@@ -32,6 +33,12 @@ import zipfile
 import requests
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+DEFAULT_RECIPES_PATH = os.path.join(SCRIPT_DIR, 'recipes.json')
+DEFAULT_FASTSHATRANJ_REPO = 'https://github.com/sscg13/fastchess'
+DEFAULT_FASTSHATRANJ_REF = 'shatranj'
+DEFAULT_SOURCES_REPO = 'https://github.com/sscg13/OpenBench'
+DEFAULT_SOURCES_REF = 'shatranj-new'
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
@@ -79,6 +86,90 @@ def ensure_executable(path):
     if platform.system() != 'Windows' and os.path.isfile(path):
         st = os.stat(path)
         os.chmod(path, st.st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def find_make_binary():
+    for candidate in ('make', 'mingw32-make'):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    raise RuntimeError('Unable to find `make` (or `mingw32-make`) on PATH for auto-building')
+
+
+def _run_checked(cmd, cwd=None, label='command'):
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or '').strip()
+        if len(detail) > 1500:
+            detail = detail[-1500:]
+        raise RuntimeError(f'{label} failed (exit {proc.returncode}): {detail}')
+    return proc
+
+
+def _git_sync_branch(repo_url, ref, dest_dir, sparse_subpath='', allow_offline=True):
+    """Clone or shallow-update `dest_dir` to `repo_url`@`ref`. Returns True if HEAD changed."""
+    git_dir = os.path.join(dest_dir, '.git')
+    if not os.path.isdir(git_dir):
+        os.makedirs(os.path.dirname(dest_dir), exist_ok=True)
+        if sparse_subpath:
+            _run_checked(
+                ['git', 'clone', '--no-checkout', '--depth', '1', '--branch', ref, repo_url, dest_dir],
+                label=f'git clone {repo_url}',
+            )
+            _run_checked(['git', '-C', dest_dir, 'config', 'core.sparseCheckout', 'true'], label='git sparse config')
+            sparse_file = os.path.join(git_dir, 'info', 'sparse-checkout')
+            os.makedirs(os.path.dirname(sparse_file), exist_ok=True)
+            with open(sparse_file, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(f'/{sparse_subpath.strip("/")}/\n')
+            _run_checked(['git', '-C', dest_dir, 'checkout', ref], label=f'git checkout {ref}')
+        else:
+            _run_checked(
+                ['git', 'clone', '--depth', '1', '--branch', ref, repo_url, dest_dir],
+                label=f'git clone {repo_url}',
+            )
+        return True
+
+    before = _run_checked(['git', '-C', dest_dir, 'rev-parse', 'HEAD'], label='git rev-parse').stdout.strip()
+    try:
+        _run_checked(['git', '-C', dest_dir, 'fetch', '--depth', '1', 'origin', ref], label=f'git fetch {ref}')
+    except RuntimeError as exc:
+        if allow_offline:
+            print(f'[git] warning: could not check {repo_url} ({exc}); using cached checkout')
+            return False
+        raise
+    target = _run_checked(['git', '-C', dest_dir, 'rev-parse', 'FETCH_HEAD'], label='git FETCH_HEAD').stdout.strip()
+    if target == before:
+        return False
+    _run_checked(['git', '-C', dest_dir, 'reset', '--hard', target], label='git reset')
+    return True
+
+
+def _source_stamp(src_dir):
+    """Return a compact fingerprint for `src_dir` so edits/updates trigger clean rebuilds."""
+    git_top = subprocess.run(
+        ['git', '-C', src_dir, 'rev-parse', 'HEAD'],
+        capture_output=True, text=True,
+    )
+    dirty = subprocess.run(
+        ['git', '-C', src_dir, 'status', '--porcelain', '--', '.'],
+        capture_output=True, text=True,
+    )
+    if git_top.returncode == 0 and dirty.returncode == 0 and not dirty.stdout.strip():
+        return f'git:{git_top.stdout.strip()}'
+
+    max_mtime = 0
+    file_count = 0
+    for root, dirs, files in os.walk(src_dir):
+        dirs[:] = [d for d in dirs if d not in ('obj', 'bin', '.git', '__pycache__')]
+        for fn in files:
+            file_count += 1
+            try:
+                mt = int(os.path.getmtime(os.path.join(root, fn)) * 1000)
+                if mt > max_mtime:
+                    max_mtime = mt
+            except OSError:
+                pass
+    return f'fs:{file_count}:{max_mtime}'
 
 
 def measure_reference_bench(ref_engine_path):
@@ -157,13 +248,29 @@ class CSRLWorker:
         self.platform = 'windows' if platform.system().lower() == 'windows' else 'linux'
         self.arch = platform.machine().lower()
         self.concurrency = max(1, int(args.concurrency))
-        self.cutechess = args.cutechess
-        self.fastshatranj = args.fastshatranj or ''
+        self.explicit_cutechess = args.cutechess or ''
+        self.explicit_fastshatranj = args.fastshatranj or ''
+        self.fastshatranj_repo = args.fastshatranj_repo
+        self.fastshatranj_ref = args.fastshatranj_ref
+        self.no_runner_update = bool(args.no_runner_update)
+        self.sources_dir_arg = args.sources_dir or ''
+        self.sources_repo = args.sources_repo
+        self.sources_ref = args.sources_ref
+        self.no_sources_update = bool(args.no_sources_update)
+        self.cutechess = self.explicit_cutechess
+        self.fastshatranj = self.explicit_fastshatranj
+        self._last_runner_sync = 0.0
+        self._last_sources_sync = 0.0
         self.rating_list_filter = args.list_slug or ''
         self.max_pairs = args.max_pairs
         self.poll_interval = max(5, int(args.poll_interval))
         self.cache_dir = os.path.abspath(args.cache_dir)
         self.pgn_dir = os.path.abspath(args.pgn_dir)
+        self.recipes = {}
+        recipes_path = args.recipes
+        if recipes_path and os.path.isfile(recipes_path):
+            with open(recipes_path, encoding='utf-8') as fh:
+                self.recipes = json.load(fh)
         self.local_engines = {}
         if args.local_engines:
             with open(args.local_engines, encoding='utf-8') as fh:
@@ -187,7 +294,170 @@ class CSRLWorker:
         resp.raise_for_status()
         return resp.json()
 
+    def ensure_fastshatranj(self, force_sync=False):
+        """Auto-clone/update `fastchess` (`shatranj` branch) and build `fastshatranj`."""
+        repo_dir = os.path.join(self.cache_dir, 'fastchess')
+        app_dir = os.path.join(repo_dir, 'app')
+        candidates = ['fastshatranj.exe', 'fastshatranj'] if self.platform == 'windows' else ['fastshatranj']
+        bin_path = next((os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))), None)
+
+        now = time.time()
+        should_sync = force_sync or (not bin_path) or (
+            not self.no_runner_update and (now - self._last_runner_sync) >= 3600
+        )
+        updated = False
+        if should_sync and not (bin_path and self.no_runner_update):
+            print(f'[runner] Checking {self.fastshatranj_repo}@{self.fastshatranj_ref}...')
+            updated = _git_sync_branch(
+                self.fastshatranj_repo,
+                self.fastshatranj_ref,
+                repo_dir,
+                allow_offline=bool(bin_path),
+            )
+            self._last_runner_sync = time.time()
+            bin_path = next((os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))), None)
+
+        if updated or not bin_path:
+            make_bin = find_make_binary()
+            jobs = max(1, min(os.cpu_count() or 2, 8))
+            if updated and os.path.isdir(app_dir):
+                subprocess.run([make_bin, '-C', app_dir, 'clean'], capture_output=True)
+            print(f'[runner] Building fastshatranj (-j{jobs}) in {app_dir}...')
+            _run_checked([make_bin, '-C', app_dir, f'-j{jobs}', 'fastshatranj'], label='build fastshatranj')
+            bin_path = next((os.path.join(app_dir, c) for c in candidates if os.path.isfile(os.path.join(app_dir, c))), None)
+            if not bin_path:
+                raise RuntimeError(f'fastshatranj build succeeded but binary was not found in {app_dir}')
+
+        ensure_executable(bin_path)
+        ver = _run_checked([bin_path, '-v'], label='fastshatranj -v').stdout.strip().splitlines()[0]
+        print(f'[runner] Ready: {bin_path} ({ver})')
+        return bin_path
+
+    def ensure_runner(self):
+        if self.explicit_cutechess and not self.explicit_fastshatranj:
+            self.cutechess = self.explicit_cutechess
+            self.fastshatranj = ''
+            return self.cutechess
+        if self.explicit_fastshatranj:
+            self.fastshatranj = os.path.abspath(self.explicit_fastshatranj)
+            ensure_executable(self.fastshatranj)
+            return self.fastshatranj
+        self.fastshatranj = self.ensure_fastshatranj()
+        return self.fastshatranj
+
+    def ensure_sources_dir(self):
+        if self.sources_dir_arg:
+            return os.path.abspath(self.sources_dir_arg)
+
+        local_repo_sources = os.path.join(REPO_ROOT, 'CSRL', 'Sources')
+        if os.path.isdir(local_repo_sources):
+            return local_repo_sources
+
+        sparse_repo = os.path.join(self.cache_dir, 'openbench_sources')
+        sparse_sources = os.path.join(sparse_repo, 'CSRL', 'Sources')
+        now = time.time()
+        if not os.path.isdir(sparse_sources) or (not self.no_sources_update and (now - self._last_sources_sync) >= 3600):
+            print(f'[sources] Syncing CSRL/Sources from {self.sources_repo}@{self.sources_ref}...')
+            _git_sync_branch(
+                self.sources_repo,
+                self.sources_ref,
+                sparse_repo,
+                sparse_subpath='CSRL/Sources',
+                allow_offline=os.path.isdir(sparse_sources),
+            )
+            self._last_sources_sync = time.time()
+        return sparse_sources
+
+    def build_from_source(self, eng_info, recipe):
+        slug = eng_info['slug']
+        name = eng_info['name']
+        allowed_platforms = recipe.get('platforms') or []
+        if allowed_platforms and self.platform not in [p.lower() for p in allowed_platforms]:
+            raise RuntimeError(f'Engine "{name}" source recipe only supports {allowed_platforms}, not {self.platform}')
+
+        sources_dir = self.ensure_sources_dir()
+        src_dir = os.path.join(sources_dir, recipe['source_dir'])
+        if not os.path.isdir(src_dir):
+            raise RuntimeError(f'Source directory missing for {name}: {src_dir}')
+
+        eng_dir = os.path.join(self.cache_dir, 'engines', slug)
+        os.makedirs(eng_dir, exist_ok=True)
+        out_name = f'{slug}.exe' if self.platform == 'windows' else slug
+        out_bin = os.path.join(eng_dir, out_name)
+        stamp_path = os.path.join(eng_dir, '.build_stamp.json')
+
+        stamp = _source_stamp(src_dir)
+        cached_ok = os.path.isfile(out_bin) and os.path.isfile(stamp_path)
+        if cached_ok:
+            try:
+                with open(stamp_path, encoding='utf-8') as fh:
+                    prev = json.load(fh)
+                if prev.get('stamp') == stamp and prev.get('platform') == self.platform:
+                    ensure_executable(out_bin)
+                    self._download_companion_files(eng_info, eng_dir)
+                    return out_bin, eng_dir
+            except (OSError, ValueError):
+                pass
+
+        make_bin = find_make_binary()
+        make_cwd = os.path.join(src_dir, recipe.get('make_dir', '.'))
+        jobs = max(1, min(os.cpu_count() or 2, 8))
+        cmd = [make_bin, '-C', make_cwd, f'-j{jobs}']
+        cmd.extend(recipe.get('make_targets') or [])
+        for k, v in (recipe.get('make_vars') or {}).items():
+            cmd.append(f'{k}={v}')
+        if recipe.get('exe_var'):
+            cmd.append(f'{recipe["exe_var"]}={out_bin.replace(chr(92), "/")}')
+        if recipe.get('objdir_var'):
+            obj_dir = os.path.join(self.cache_dir, 'obj', slug)
+            os.makedirs(obj_dir, exist_ok=True)
+            cmd.append(f'{recipe["objdir_var"]}={obj_dir.replace(chr(92), "/")}')
+
+        print(f'[build] Compiling {name} from {recipe["source_dir"]}...')
+        try:
+            _run_checked(cmd, label=f'build {name}')
+            if recipe.get('built_rel_path'):
+                built_name = recipe['built_rel_path']
+                candidates = [built_name + '.exe', built_name] if self.platform == 'windows' else [built_name]
+                built_src = next(
+                    (os.path.join(make_cwd, c) for c in candidates if os.path.isfile(os.path.join(make_cwd, c))),
+                    None,
+                )
+                if not built_src:
+                    raise RuntimeError(f'Expected built binary {built_name} not found in {make_cwd}')
+                shutil.copy2(built_src, out_bin)
+        finally:
+            if recipe.get('clean_after') or recipe.get('built_rel_path'):
+                subprocess.run([make_bin, '-C', make_cwd, 'clean'], capture_output=True)
+
+        if not os.path.isfile(out_bin):
+            raise RuntimeError(f'Build of {name} did not produce {out_bin}')
+
+        for item in recipe.get('copy_files') or []:
+            src_file = os.path.join(src_dir, item['src'])
+            dst_file = os.path.join(eng_dir, item.get('dst') or os.path.basename(item['src']))
+            if os.path.isfile(src_file):
+                os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+                shutil.copy2(src_file, dst_file)
+
+        ensure_executable(out_bin)
+        self._download_companion_files(eng_info, eng_dir)
+
+        with open(stamp_path, 'w', encoding='utf-8') as fh:
+            json.dump({'stamp': stamp, 'platform': self.platform, 'source_dir': recipe['source_dir']}, fh)
+
+        return out_bin, eng_dir
+
+    def _download_companion_files(self, eng_info, eng_dir):
+        for fspec in eng_info.get('files') or []:
+            furl = fspec.get('url')
+            if not furl:
+                continue
+            target_name = fspec.get('name') or os.path.basename(furl.split('?')[0])
+            download_file(furl, os.path.join(eng_dir, target_name), expected_sha256=fspec.get('sha256', ''))
+
     def register(self):
+        self.ensure_runner()
         runner_label = 'fastshatranj' if self.fastshatranj else 'cutechess'
         res = self._api_post('/csrl/api/worker/register/', {
             'worker_name': self.name,
@@ -242,12 +512,16 @@ class CSRLWorker:
             work_dir = os.path.abspath(override.get('dir') or os.path.dirname(exe_path))
             return exe_path, work_dir
 
-        # 2) Download artifact from server manifest
+        # 2) Build from CSRL/Sources when a source recipe exists and no remote artifact overrides it
         artifact = eng_info.get('artifact') or {}
         url = artifact.get('url')
         if not url:
+            recipe = self.recipes.get(slug) or self.recipes.get(name)
+            if recipe:
+                return self.build_from_source(eng_info, recipe)
             raise RuntimeError(
-                f'Engine "{name}" ({slug}) has no artifact URL for {self.platform} and no --local-engines override'
+                f'Engine "{name}" ({slug}) has no artifact URL for {self.platform}, '
+                f'no source recipe in recipes.json, and no --local-engines override'
             )
 
         eng_dir = os.path.join(self.cache_dir, 'engines', slug)
@@ -272,12 +546,7 @@ class CSRLWorker:
         ensure_executable(exe_path)
 
         # Download any companion files (e.g. NNUE networks)
-        for fspec in eng_info.get('files') or []:
-            furl = fspec.get('url')
-            if not furl:
-                continue
-            target_name = fspec.get('name') or os.path.basename(furl.split('?')[0])
-            download_file(furl, os.path.join(eng_dir, target_name), expected_sha256=fspec.get('sha256', ''))
+        self._download_companion_files(eng_info, eng_dir)
 
         return exe_path, eng_dir
 
@@ -318,6 +587,7 @@ class CSRLWorker:
         )
 
         book_path = self.ensure_book(rl)
+        self.ensure_runner()
         exe_a, dir_a = self.ensure_engine(eng_a)
         exe_b, dir_b = self.ensure_engine(eng_b)
 
@@ -515,8 +785,16 @@ def main():
     ap.add_argument('--token', default=os.environ.get('CSRL_WORKER_TOKEN', ''), help='CSRL_WORKER_TOKEN')
     ap.add_argument('--name', default='', help='Worker display name (defaults to hostname)')
     ap.add_argument('--concurrency', type=int, default=1, help='Parallel games per batch')
-    ap.add_argument('--cutechess', default='cutechess-cli', help='Path to cutechess-cli (used when --fastshatranj is not set)')
-    ap.add_argument('--fastshatranj', default='', help='Path to fastshatranj binary (supports both UCI & XBoard Shatranj)')
+    ap.add_argument('--cutechess', default='', help='Use cutechess-cli at this path instead of auto-building fastshatranj')
+    ap.add_argument('--fastshatranj', default='', help='Use an existing fastshatranj binary instead of auto-building from git')
+    ap.add_argument('--fastshatranj-repo', default=DEFAULT_FASTSHATRANJ_REPO, help='Git URL for auto-building fastshatranj')
+    ap.add_argument('--fastshatranj-ref', default=DEFAULT_FASTSHATRANJ_REF, help='Git branch/ref for auto-building fastshatranj')
+    ap.add_argument('--no-runner-update', action='store_true', help='Skip git fetch updates if cached fastshatranj already exists')
+    ap.add_argument('--sources-dir', default='', help='Path to CSRL/Sources (auto-detected or sparse-cloned if omitted)')
+    ap.add_argument('--sources-repo', default=DEFAULT_SOURCES_REPO, help='Git URL for sparse-cloning CSRL/Sources when missing locally')
+    ap.add_argument('--sources-ref', default=DEFAULT_SOURCES_REF, help='Git branch/ref for CSRL/Sources')
+    ap.add_argument('--no-sources-update', action='store_true', help='Skip git fetch updates on cached sparse CSRL/Sources')
+    ap.add_argument('--recipes', default=DEFAULT_RECIPES_PATH, help='JSON build recipe table for CSRL/Sources engines')
     ap.add_argument('--local-engines', default='', help='Optional JSON file mapping engine slug/name -> local exe path')
     ap.add_argument('--list', dest='list_slug', default='', help='Only claim work for a specific RatingList slug')
     ap.add_argument('--max-pairs', type=int, default=None, help='Cap opening pairs claimed per batch')
