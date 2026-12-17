@@ -380,3 +380,72 @@ class CSRLWorkflowTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(Matchup.objects.count(), 1)
         self.assertEqual(Matchup.objects.first().engine_b_id, self.eng_nebiyu.pk)
+
+    def test_real_ordo126_head2head_and_zero_sims_parsing(self):
+        from CSRLWorker.recalc import parse_ordo_outputs
+
+        ratings_126 = """
+   # PLAYER             :  RATING  ERROR  POINTS  PLAYED   (%)
+   1 Prolix 11/22/23    :  2653.1  239.6    38.0      40    95
+   2 Tilted 22          :  2147.7  162.3    13.0      40    32
+   3 Sjaak II 1.3.0     :  2100.0   ----     9.0      40    22
+
+White advantage = 68.54 +/- 69.21
+Draw rate (equal opponents) = 11.93 % +/- 6.15
+"""
+        h2h_126 = """Head to head statistics:
+
+1) Prolix 11/22/23 2653.1 :     40 (+38,=0,-2),  95.0 %
+
+   vs.                    :  games (  +, =, -),   (%) :    Diff,    SD, CFS (%)
+   Tilted 22              :     20 ( 19, 0, 1),  95.0 :  +505.4, 112.6,  100.0
+   Sjaak II 1.3.0         :     20 ( 19, 0, 1),  95.0 :  +553.1, 122.3,  100.0
+
+2) Tilted 22       2147.7 :     40 (+11,=4,-25),  32.5 %
+
+   vs.                    :  games (  +, =,  -),   (%) :    Diff,    SD, CFS (%)
+   Prolix 11/22/23        :     20 (  1, 0, 19),   5.0 :  -505.4, 112.6,    0.0
+   Sjaak II 1.3.0         :     20 ( 10, 4,  6),  60.0 :   +47.7,  82.8,   71.8
+
+3) Sjaak II 1.3.0  2100.0 :     40 (+7,=4,-29),  22.5 %
+
+   vs.                    :  games ( +, =,  -),   (%) :    Diff,    SD, CFS (%)
+   Prolix 11/22/23        :     20 ( 1, 0, 19),   5.0 :  -553.1, 122.3,    0.0
+   Tilted 22              :     20 ( 6, 4, 10),  40.0 :   -47.7,  82.8,   28.2
+"""
+        for parser in (build_ordo_payload, parse_ordo_outputs):
+            payload = parser(ratings_126, h2h_126)
+            self.assertEqual(len(payload['engines']), 3)
+            p, t, s = payload['engines']
+            self.assertEqual(p['record'], {'wins': 38, 'draws': 0, 'losses': 2})
+            self.assertEqual(t['record'], {'wins': 11, 'draws': 4, 'losses': 25})
+            self.assertEqual(s['record'], {'wins': 7, 'draws': 4, 'losses': 29})
+            self.assertEqual(len(t['opponents']), 2)
+            self.assertEqual(t['opponents'][1]['name'], 'Sjaak II 1.3.0')
+            self.assertAlmostEqual(t['opponents'][1]['diff'], 47.7)
+
+        # Also support Ordo output with 0 simulations (no SD / CFS / +/- columns)
+        ratings_nosim = """
+   # PLAYER          :  RATING  ERROR  POINTS  PLAYED   (%)
+   1 Prolix 11/22/23 :  2653.1   ----    38.0      40    95
+   2 Tilted 22       :  2147.7   ----    13.0      40    32
+
+White advantage = 68.54
+Draw rate (equal opponents) = 11.93 %
+"""
+        h2h_nosim = """
+1) Prolix 11/22/23 2653.1 :     20 (+19,=0,-1),  95.0 %
+   vs.                    :  games ( +, =, -), (%) :   Diff
+   Tilted 22              :     20 (19, 0, 1), 95.0 : +505.4
+
+2) Tilted 22       2147.7 :     20 (+1,=0,-19),  5.0 %
+   vs.                    :  games ( +, =, -), (%) :   Diff
+   Prolix 11/22/23        :     20 ( 1, 0,19),  5.0 : -505.4
+"""
+        for parser in (build_ordo_payload, parse_ordo_outputs):
+            payload = parser(ratings_nosim, h2h_nosim)
+            self.assertEqual(payload['white_advantage'], {'value': 68.54, 'error': 0.0})
+            self.assertEqual(payload['draw_rate'], {'value': 11.93, 'error': 0.0})
+            self.assertEqual(payload['engines'][0]['record'], {'wins': 19, 'draws': 0, 'losses': 1})
+            self.assertEqual(payload['engines'][0]['opponents'][0]['sd'], 0.0)
+            self.assertEqual(payload['engines'][0]['opponents'][0]['cfs'], 50.0)

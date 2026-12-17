@@ -1,5 +1,6 @@
 """Ordo PGN generation, output parsing, and DB publication for CSRL."""
 
+import math
 import os
 import re
 import subprocess
@@ -14,18 +15,29 @@ RATINGS_LINE = re.compile(
     r'^\s*\d+\s+(?P<name>.+?)\s*:\s*(?P<rating>\S+)\s+(?P<error>\S+)\s+'
     r'(?P<points>[\d.]+)\s+(?P<played>\d+)\s+(?P<pct>[\d.]+)\s*$'
 )
-WHITE_ADV = re.compile(r'White advantage\s*=\s*([+-]?[\d.]+)\s*\+/-\s*([\d.]+)')
-DRAW_RATE = re.compile(r'Draw rate.*?=\s*([\d.]+)\s*%\s*\+/-\s*([\d.]+)')
+WHITE_ADV = re.compile(r'White advantage\s*=\s*([+-]?[\d.]+)(?:\s*\+/-\s*([\d.]+))?')
+DRAW_RATE = re.compile(r'Draw rate.*?=\s*([\d.]+)\s*%(?:\s*\+/-\s*([\d.]+))?')
 
 HEADER_LINE = re.compile(
     r'^\s*(?P<rank>\d+)\)\s.*?:\s*(?P<played>\d+)\s*'
     r'\(\+(?P<wins>\d+),=(?P<draws>\d+),-(?P<losses>\d+)\),\s*(?P<pct>[\d.]+)\s*%'
 )
 VS_LINE = re.compile(
-    r'^\s*(?P<name>.*\S)\s{2,}:\s*(?P<games>\d+)\s*'
+    r'^\s*(?P<name>.*\S)\s+:\s*(?P<games>\d+)\s*'
     r'\(\s*(?P<wins>\d+),\s*(?P<draws>\d+),\s*(?P<losses>\d+)\),\s*(?P<pct>[\d.]+)\s*:\s*'
-    r'(?P<diff>[+-][\d.]+),\s*(?P<sd>[\d.]+),\s*(?P<cfs>[\d.]+)\s*$'
+    r'(?P<diff>[+-]?[\d.]+)'
+    r'(?:,\s*(?P<sd>\S+),\s*(?P<cfs>\S+))?\s*$'
 )
+
+
+def _finite_float(value, default):
+    if value is None:
+        return default
+    try:
+        num = float(value)
+    except ValueError:
+        return default
+    return num if math.isfinite(num) else default
 
 
 def parse_ratings_text(text):
@@ -48,21 +60,27 @@ def parse_ratings_text(text):
             continue
         wa = WHITE_ADV.search(line)
         if wa:
-            white_adv = {'value': float(wa.group(1)), 'error': float(wa.group(2))}
+            white_adv = {'value': float(wa.group(1)), 'error': float(wa.group(2) or 0.0)}
         dr = DRAW_RATE.search(line)
         if dr:
-            draw_rate = {'value': float(dr.group(1)), 'error': float(dr.group(2))}
+            draw_rate = {'value': float(dr.group(1)), 'error': float(dr.group(2) or 0.0)}
     return engines, white_adv, draw_rate
 
 
 def parse_matchup_text(text):
     opponents_by_rank = {}
+    header_records = {}
     current = None
     for line in text.splitlines():
         h = HEADER_LINE.match(line)
         if h:
             current = int(h.group('rank'))
             opponents_by_rank[current] = []
+            header_records[current] = {
+                'wins': int(h.group('wins')),
+                'draws': int(h.group('draws')),
+                'losses': int(h.group('losses')),
+            }
             continue
         stripped = line.strip()
         if current is None or stripped.startswith('vs.') or not stripped:
@@ -77,23 +95,26 @@ def parse_matchup_text(text):
                 'losses': int(v.group('losses')),
                 'pct': float(v.group('pct')),
                 'diff': float(v.group('diff')),
-                'sd': float(v.group('sd')),
-                'cfs': float(v.group('cfs')),
+                'sd': _finite_float(v.group('sd'), 0.0),
+                'cfs': _finite_float(v.group('cfs'), 50.0),
             })
-    return opponents_by_rank
+    return opponents_by_rank, header_records
 
 
 def build_ordo_payload(ratings_text, matchup_text):
     engines, white_adv, draw_rate = parse_ratings_text(ratings_text)
-    opponents_by_rank = parse_matchup_text(matchup_text)
+    opponents_by_rank, header_records = parse_matchup_text(matchup_text)
     for eng in engines:
         opps = opponents_by_rank.get(eng['rank'], [])
         eng['opponents'] = opps
-        eng['record'] = {
-            'wins': sum(o['wins'] for o in opps),
-            'draws': sum(o['draws'] for o in opps),
-            'losses': sum(o['losses'] for o in opps),
-        }
+        if opps:
+            eng['record'] = {
+                'wins': sum(o['wins'] for o in opps),
+                'draws': sum(o['draws'] for o in opps),
+                'losses': sum(o['losses'] for o in opps),
+            }
+        else:
+            eng['record'] = header_records.get(eng['rank'], {'wins': 0, 'draws': 0, 'losses': 0})
     return {
         'white_advantage': white_adv,
         'draw_rate': draw_rate,
@@ -127,7 +148,7 @@ def run_ordo_binary(games_iter, ordo_bin='ordo', anchor_name=None, anchor_elo=20
             ordo_bin,
             '-p', pgn_path,
             '-o', ratings_path,
-            '-g', matchup_path,
+            '-j', matchup_path,
             '-W',
             '-D',
             '-n', str(max(1, int(cpus))),
@@ -205,9 +226,9 @@ def apply_ordo_payload(rating_list, payload, create_missing_engines=False):
                     draws=int(opp_item.get('draws', 0)),
                     losses=int(opp_item.get('losses', 0)),
                     pct=float(opp_item.get('pct', 0.0)),
-                    diff=float(opp_item.get('diff', 0.0)),
-                    sd=float(opp_item.get('sd', 0.0)),
-                    cfs=float(opp_item.get('cfs', 50.0)),
+                    diff=_finite_float(opp_item.get('diff'), 0.0),
+                    sd=_finite_float(opp_item.get('sd'), 0.0),
+                    cfs=_finite_float(opp_item.get('cfs'), 50.0),
                 ))
 
         RatingEntry.objects.bulk_create(entry_objs)
