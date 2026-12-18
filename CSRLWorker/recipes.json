@@ -84,24 +84,37 @@
   "dabbaba-150a": {
     "source_dir": "dabbaba_150a_ja",
     "exe_var": "EXE",
-    "platforms": ["windows"]
+    "copy_files": [
+      {"src": "dabbaba_150a_ja/dabbaba.ini", "dst": "dabbaba.ini"}
+    ]
   },
   "dabbaba-262": {
     "source_dir": "dabbaba_262_ja",
     "exe_var": "EXE",
-    "platforms": ["windows"]
+    "copy_files": [
+      {"src": "dabbaba_262_ja/dabbaba.ini", "dst": "dabbaba.ini"}
+    ]
   },
   "dabbaba-418": {
     "source_dir": "dabbaba-418-ja",
-    "exe_var": "EXE"
+    "exe_var": "EXE",
+    "copy_files": [
+      {"src": "dabbaba-418-ja/Linux/dabbaba.ini", "dst": "dabbaba.ini"}
+    ]
   },
   "dabbaba-567": {
     "source_dir": "dabbaba-567-ja",
-    "exe_var": "EXE"
+    "exe_var": "EXE",
+    "copy_files": [
+      {"src": "dabbaba-567-ja/Linux/dabbaba.ini", "dst": "dabbaba.ini"}
+    ]
   },
   "dabbaba-652": {
     "source_dir": "dabbaba-652-ja",
-    "exe_var": "EXE"
+    "exe_var": "EXE",
+    "copy_files": [
+      {"src": "Linux/dabbaba.ini", "dst": "dabbaba.ini"}
+    ]
   },
   "shatranj-stockfish-012018": {
     "source_dir": "Shatranj-Stockfish-012018",

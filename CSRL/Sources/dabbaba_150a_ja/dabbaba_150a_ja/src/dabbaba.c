@@ -353,7 +353,11 @@ Rated time: 00:00 = 0 Seconds
 //#include <conio.h>
 //#include <malloc.h>
 //#include <dos.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/select.h>
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -365,6 +369,11 @@ Rated time: 00:00 = 0 Seconds
 #include <sys/timeb.h>
 #include <assert.h>
 #include <stdarg.h>
+#ifndef _WIN32
+#define far
+#define CDECL
+#define random dabbaba_random
+#endif
 
 
 #define a1 21
@@ -768,7 +777,9 @@ signed char quiet_position(void);
 signed char pb_move_guessed(void);
 double henttid(void);
 void press_any_key_to_continue(void);
+#ifdef _WIN32
 int getch(void);
+#endif
 void make_move_array(void);
 
 
@@ -1255,6 +1266,22 @@ static long random(void)
   From Beowulf, from Olithink
 */
 
+#ifndef _WIN32
+int bioskey(void)
+{
+    fd_set readfds;
+    struct timeval timeout;
+    int fd = fileno(stdin);
+
+    FD_ZERO(&readfds);
+    FD_SET(fd, &readfds);
+    timeout.tv_sec = 0;
+    timeout.tv_usec = 0;
+    if (select(fd + 1, &readfds, 0, 0, &timeout) < 0)
+        return 0;
+    return FD_ISSET(fd, &readfds) ? 1 : 0;
+}
+#else
 int bioskey(void)
 {
     static int      init = 0,
@@ -1286,6 +1313,7 @@ int bioskey(void)
         return dw <= 1 ? 0 : dw;
     }
 }
+#endif
 
 void press_any_key_to_continue()
 {
@@ -1293,7 +1321,11 @@ void press_any_key_to_continue()
   int dum;
   printf("\n");
   printf("\n Press any key to continue...\n");
+#ifdef _WIN32
   dum = getch(); ++dum;
+#else
+  dum = getchar(); ++dum;
+#endif
 }
 
 

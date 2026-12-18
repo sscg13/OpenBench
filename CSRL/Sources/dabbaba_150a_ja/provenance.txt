@@ -33,5 +33,9 @@ All Patches Applied (historically vs dabbaba.c.orig):
 Newly Added in This Audit:
 None (hashtables are disabled in 1.50a and `memory 128` is handled safely).
 
+Linux Portability Patch:
+- Guarded `<windows.h>` and `int getch(void);` with `#ifdef _WIN32`, added `<sys/select.h>` and empty `far`/`CDECL` + `random -> dabbaba_random` shims under `#ifndef _WIN32` (avoiding glibc `random()` clash), added a POSIX `select()` implementation of `bioskey()` matching Dabbaba 4.18 (with `fd + 1`), and used `getchar()` in `press_any_key_to_continue()` on non-Windows.
+- Verified Linux GCC build (`CFLAGS=-O2`), XBoard shatranj smoke test (`move g1f3`), and `fastshatranj` compatibility.
+
 User Help Needed:
 None.

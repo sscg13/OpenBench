@@ -25,6 +25,7 @@ All Patches Applied (historically vs dabbaba.c.orig + newly added):
    - Fast-TC timing: centisecond `target_cs`/`hard_cs`/`st_cs`/`fischer_inc_cs`, `henttid()` double precision, `timepctmovesofar()`, `st <double>` and `level <mps> <MM:SS> <inc>`, `pc_speed()` bounds (`<= 5000`), frequent node polling (`512`/`4096`), `iteration == 1` fallback move capture.
 2. Newly Added in This Audit:
    - Dynamic TT resizing (`resize_hash`, `feature memory=1`, XBoard `memory <MB>` handler, and `free(compa)`/`free(farp)` cleanup) in `dabbaba_262_ja/src/dabbaba.c` (both OpenBench and CSRL mirrors).
+   - Linux Portability Patch: guarded `<windows.h>` and `int getch(void);` with `#ifdef _WIN32`, added `<sys/select.h>` and empty `far`/`CDECL` + `random -> dabbaba_random` shims under `#ifndef _WIN32` (avoiding glibc `random()` and `CDECL` clashes), added a POSIX `select()` implementation of `bioskey()` matching Dabbaba 4.18 (with `fd + 1`), and used `getchar()` in `press_any_key_to_continue()` on non-Windows.
 
 User Help Needed:
 None.
