@@ -39,6 +39,7 @@ Patches applied on 2026-12-17 strictly within `patches.txt` §1a–§1e:
    - Exited cleanly on stdin `EOF` inside the XBoard `pause` loop.
    - Fixed `square < 128` out-of-bounds loop writes on `leapers[MAX_LEAPER_TYPES][64]` / `reverse_leapers[...][64]` (`set_leaper_mask` -> `square < 64`).
    - Fixed `char ss[4]` 5-byte stack write in `add_piece_to_game()` (`char ss[8]`, bounded copy).
+   - Added missing `NULL` terminator to `standard_variants[]` in `src/xboard.c` (2026-12-19; matches `Sjaak-524`), fixing the startup segfault during XBoard `protover 2`.
 
 Live Verification
 -----------------

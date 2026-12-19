@@ -68,6 +68,8 @@ static const char *standard_variants[] = {
    "xiangqi", 
    /* 10x10 */
    "grand", 
+   /* End of list */
+   NULL
 };
 
 static const char *fairy_games[] = {
