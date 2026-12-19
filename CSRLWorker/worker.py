@@ -48,6 +48,48 @@ import recalc  # noqa: E402
 TAG_RE = re.compile(r'^\[(\w+)\s+"(.*)"\]\s*$')
 BENCH_NPS_RE = re.compile(r'Nodes/second\s*:\s*(\d+)', re.IGNORECASE)
 VALID_RESULTS = {'1-0', '0-1', '1/2-1/2'}
+RUNNER_WARNING_PREFIXES = ('Warning;', 'Warning:')
+RUNNER_WARNING_CONT_PREFIXES = ('Info; ', 'Infos; ', 'Position; ', 'Moves; ')
+
+
+def _run_match_runner(cmd, show_warnings=False):
+    """Run fastshatranj/cutechess, suppressing noisy fastchess warning blocks by default."""
+    if show_warnings:
+        proc = subprocess.run(cmd)
+        return proc.returncode, 0, []
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors='replace',
+        bufsize=1,
+    )
+    warning_count = 0
+    recent_warnings = []
+    try:
+        assert proc.stdout is not None
+        for raw_line in proc.stdout:
+            stripped = raw_line.lstrip()
+            if stripped.startswith(RUNNER_WARNING_PREFIXES):
+                warning_count += 1
+                recent_warnings.append(stripped.rstrip('\r\n')[:300])
+                if len(recent_warnings) > 10:
+                    recent_warnings.pop(0)
+                continue
+            if stripped.startswith(RUNNER_WARNING_CONT_PREFIXES):
+                continue
+            sys.stdout.write(raw_line)
+            sys.stdout.flush()
+    except BaseException:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise
+    return proc.wait(), warning_count, recent_warnings
 
 
 def sha256_file(path):
@@ -296,6 +338,7 @@ class CSRLWorker:
         self.sources_repo = args.sources_repo
         self.sources_ref = args.sources_ref
         self.no_sources_update = bool(args.no_sources_update)
+        self.show_runner_warnings = bool(args.show_runner_warnings)
         self.cutechess = self.explicit_cutechess
         self.fastshatranj = self.explicit_fastshatranj
         self._last_runner_sync = 0.0
@@ -732,9 +775,17 @@ class CSRLWorker:
                         f'score={adj["resign_score"]}',
                     ])
 
-                proc = subprocess.run(cmd)
-                if proc.returncode != 0:
-                    raise RuntimeError(f'Match runner exited with code {proc.returncode}')
+                returncode, suppressed_warnings, recent_warnings = _run_match_runner(
+                    cmd, show_warnings=self.show_runner_warnings
+                )
+                if suppressed_warnings:
+                    print(f'[batch #{batch_id}] Suppressed {suppressed_warnings} runner warning(s)')
+                if returncode != 0:
+                    if recent_warnings:
+                        print(f'[batch #{batch_id}] Last runner warning(s):')
+                        for w in recent_warnings:
+                            print(f'  {w}')
+                    raise RuntimeError(f'Match runner exited with code {returncode}')
 
                 # Archive full PGNs locally on the worker machine (zero PythonAnywhere disk used)
                 archive_dir = os.path.join(self.pgn_dir, rl['slug'])
@@ -780,6 +831,10 @@ class CSRLWorker:
 
                 expected_games = pair_count * 2
                 if len(games_out) < expected_games:
+                    if recent_warnings:
+                        print(f'[batch #{batch_id}] Last runner warning(s):')
+                        for w in recent_warnings:
+                            print(f'  {w}')
                     raise RuntimeError(
                         f'Expected {expected_games} completed games in {out_pgn}, found {len(games_out)}'
                     )
@@ -861,6 +916,7 @@ def main():
     ap.add_argument('--fastshatranj-repo', default=DEFAULT_FASTSHATRANJ_REPO, help='Git URL for auto-building fastshatranj')
     ap.add_argument('--fastshatranj-ref', default=DEFAULT_FASTSHATRANJ_REF, help='Git branch/ref for auto-building fastshatranj')
     ap.add_argument('--no-runner-update', action='store_true', help='Skip git fetch updates if cached fastshatranj already exists')
+    ap.add_argument('--show-runner-warnings', action='store_true', help='Show raw fastchess/fastshatranj warning lines in worker logs')
     ap.add_argument('--sources-dir', default='', help='Path to CSRL/Sources (auto-detected or sparse-cloned if omitted)')
     ap.add_argument('--sources-repo', default=DEFAULT_SOURCES_REPO, help='Git URL for sparse-cloning CSRL/Sources when missing locally')
     ap.add_argument('--sources-ref', default=DEFAULT_SOURCES_REF, help='Git branch/ref for CSRL/Sources')
