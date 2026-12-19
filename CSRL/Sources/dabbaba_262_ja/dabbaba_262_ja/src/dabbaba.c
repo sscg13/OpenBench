@@ -1891,8 +1891,7 @@ void read_hash(unsigned long int key)
 
 hash=compa[key];
 
-     {for (hz=0; hz<=7; ++hz) *(hashint+hz)=*(farp+key*8+hz);
-      memcpy(&hash, hashint, 16);
+     {
 
      }
 }
@@ -1902,10 +1901,7 @@ void write_hash(unsigned long int key)
    if (key<=hash_maxindex and swhash>0)
      {
      compa[key]=hash;
-     {memcpy(hashint, &hash, 16);
-      for (hz=0; hz<=7; ++hz) *(farp+key*8+hz)=*(hashint+hz);
 
-     }
         }
 	else {++tv_hash_error; happens[11]='A';}
 }
@@ -1915,7 +1911,7 @@ void resize_hash(int mb)
     unsigned long int elems = HASHELEM;
     if (mb > 0) {
         unsigned long long budget = (unsigned long long)mb * 1024ULL * 1024ULL;
-        unsigned long long per_entry = (unsigned long long)(sizeof(hash_struct) + 8 * sizeof(int));
+        unsigned long long per_entry = (unsigned long long)sizeof(hash_struct);
         elems = 256;
         while ((unsigned long long)(elems * 2) * per_entry <= budget && elems < (1UL << 24)) {
             elems *= 2;
@@ -1923,17 +1919,11 @@ void resize_hash(int mb)
     }
     {
         hash_struct *new_compa = (hash_struct *)calloc((size_t)elems, sizeof(hash_struct));
-        int *new_farp = (int *)calloc((size_t)elems * 8, sizeof(int));
-        if (new_compa && new_farp) {
+        if (new_compa) {
             if (compa) free(compa);
-            if (farp) free(farp);
             compa = new_compa;
-            farp = new_farp;
             hash_maxindex = elems - 1;
             hash_totbytes = elems * (unsigned long int)sizeof(hash_struct);
-        } else {
-            if (new_compa) free(new_compa);
-            if (new_farp) free(new_farp);
         }
     }
 }
@@ -2092,7 +2082,17 @@ void scanf_string()
 
 double henttid()
 // returnerer antal hundreddele sekunder siden programstart...
-{timeused=(double)clock()*(100.0/CLOCKS_PER_SEC); timeusedthismove=timeused-timemovestart; return timeused;}
+{
+#ifndef _WIN32
+  {struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   timeused=(double)ts.tv_sec*100.0+(double)ts.tv_nsec/1.0e7;}
+#else
+  timeused=(double)clock()*(100.0/CLOCKS_PER_SEC);
+#endif
+  timeusedthismove=timeused-timemovestart;
+  return timeused;
+}
 
 int timepctmovesofar()
 
@@ -2784,7 +2784,7 @@ void w_prevalue_moves()
      if (magic>=420 and magic<440) p2=magic-420;
      if (magic>=440 and magic<460) p3=magic-440;
 	}
-   preval_to=move_to[ply_1][ move_pointer[ply_1]]; frsq_a1h8=0; 
+   preval_to=(ply_1>=0 && move_pointer[ply_1]>=0 && move_pointer[ply_1]<max_moves_in_table) ? move_to[ply_1][move_pointer[ply_1]] : 0; frsq_a1h8=0; 
    for (move_point=0; move_fr[ply][move_point] != stop; ++move_point)
       {fr=move_fr[ply][move_point]; to=move_to[ply][move_point];
        if (fr equal hash.hash_fr and to equal hash.hash_to and magic != 10)
@@ -2914,7 +2914,7 @@ w_fr_exit:
 
 
 				    if ((man+w_min) > b_min
-					    or man==men_value[attack_w_min[to]]
+					    or (attack_w_min[to]>0 and attack_w_min[to]<=w_k and man==men_value[attack_w_min[to]])
 // er evt slet ikke dækket - eller er dækket bagfra.....
 					   )
 				       {sq[to]=sqfr; sq[fr]=sq_empty;      // what about en passant..... hmmmm
@@ -2946,7 +2946,7 @@ w_fr_exit:
 				                     
 
 				if (man+w_min > b_min
-					    or man==men_value[attack_w_min[to]]
+					    or (attack_w_min[to]>0 and attack_w_min[to]<=w_k and man==men_value[attack_w_min[to]])
 // er evt slet ikke dækket - eller er dækket bagfra.....
 					   )                      
 				       {sq[to]=sqfr; sq[fr]=sq_empty;      // what about en passant..... hmmmm
@@ -3017,7 +3017,7 @@ void b_prevalue_moves()
      if (magic>=420 and magic<440) p2=magic-420;
      if (magic>=440 and magic<460) p3=magic-440;
 	}
-   preval_to=move_to[ply_1][ move_pointer[ply_1]]; frsq_a1h8=0; 
+   preval_to=(ply_1>=0 && move_pointer[ply_1]>=0 && move_pointer[ply_1]<max_moves_in_table) ? move_to[ply_1][move_pointer[ply_1]] : 0; frsq_a1h8=0; 
    for (move_point=0; move_fr[ply][move_point] != stop; ++move_point)
       {fr=move_fr[ply][move_point]; to=move_to[ply][move_point];
        if (fr equal hash.hash_fr and to equal hash.hash_to and magic != 10)
@@ -3145,7 +3145,7 @@ b_fr_exit:
                               
 		 bp5:   // w-min and b-min is found
 				    if ((man+b_min) > w_min
-					    or man==men_value[0-attack_b_min[to]]
+					    or (attack_b_min[to]>=b_k and attack_b_min[to]<0 and man==men_value[0-attack_b_min[to]])
 // er evt slet ikke dækket - eller er dækket bagfra.....
 					   )
 				       {sq[to]=sqfr; sq[fr]=sq_empty;      // what about en passant..... hmmmm
@@ -3175,7 +3175,7 @@ b_fr_exit:
 				   if (ply==last_ply-1) prevalue_to_for_last_ply[move_point]=man;}
              else {                     b_min=men_value[0-attack_b_min[to]];    // covered by b_min
 				if (man+b_min > w_min
-					    or man==men_value[0-attack_b_min[to]]
+					    or (attack_b_min[to]>=b_k and attack_b_min[to]<0 and man==men_value[0-attack_b_min[to]])
 // er evt slet ikke dækket - eller er dækket bagfra.....
 				   )                      
 				       {sq[to]=sqfr; sq[fr]=sq_empty;      // what about en passant..... hmmmm
@@ -4918,7 +4918,7 @@ wb1:
       {
       wert -= 10;
       if ((attack_b_min[feld+10] equal b_p)   or
-          (attack_b_min[feld+20] equal b_p and attack_w_min[feld+20] != w_p)
+          (feld+20<100 and attack_b_min[feld+20] equal b_p and attack_w_min[feld+20] != w_p)
          )
          {wert -= 15;
           if (sbauern[linie]==0)
@@ -8906,7 +8906,7 @@ void calculate_secprmove()
        target_cs = target_cs * 1.4;
    }
    if (max_time > 0) {
-       double safe_rem = (max_time > 12) ? (double)(max_time - 6) : (double)max_time * 0.40;
+       double safe_rem = (max_time > 20) ? (double)(max_time - 10) : (double)max_time * 0.40;
        double max_safe = safe_rem * 0.35;
        if (max_safe < 1.0) max_safe = 1.0;
        if (target_cs > max_safe) target_cs = max_safe;
@@ -9117,7 +9117,7 @@ level_ready:
        //nu ll mo ve[ply]=99;        // dirtysmart, but not enough...
       }
 
-   for (x=0; x<=max_moves_in_table; ++x)
+   for (x=0; x<max_moves_in_table; ++x)
       {
              score_locked[x]=false;
              }
@@ -9754,7 +9754,8 @@ void end_selfplay_game()
 }
 
 void turn_gamesaving_on()
-{   
+{
+   if (xboard) return;   
     if (save_games equal false)
       {
        save_games=true;
@@ -10789,7 +10790,7 @@ hash_maxindex-=1;
     
 //    hash_totbytes=32768;
     resize_hash(0);
-    if (swhash>0) printf("allocated %lu bytes for hashtables\n", hash_totbytes + (hash_maxindex + 1) * (unsigned long int)(8 * sizeof(int)));
+    if (swhash>0) printf("allocated %lu bytes for hashtables\n", hash_totbytes);
 // end of new big hash
 
 
@@ -10809,8 +10810,8 @@ hash_maxindex-=1;
 			            }  
 //        randi_id [x][y]=il1*256*256+il2;
 //        randi_idx[x][y]=il3*256*256+il4; 
-        randi_id [x][y]=abs(il1)+abs(il2);
-        randi_idx[x][y]=abs(il3)+abs(il4);
+        randi_id [x][y]=(unsigned long int)(il1 & 0x7fffffffUL)+(unsigned long int)(il2 & 0x7fffffffUL);
+        randi_idx[x][y]=(unsigned long int)(il3 & 0x7fffffffUL)+(unsigned long int)(il4 & 0x7fffffffUL);
 //        printf("\n randi-id=%22d ", randi_id [x][y]=il1+il2);            
 //        randi_id [x][y]=random()*256*256+random();
 //        randi_idx[x][y]=random()*256*256+random();
@@ -10872,7 +10873,7 @@ for (sc=1; sc<=7; sc+=1)
 
    status=normal_game;
 
-   turn_gamesaving_on();
+   if (save_games) turn_gamesaving_on();
 
    new_game(); 
    {
@@ -10884,7 +10885,6 @@ for (sc=1; sc<=7; sc+=1)
                                fclose(pgn);
                               }
   
-  if (farp) free(farp);
   if (compa) free(compa);
 //shit:
    return true;

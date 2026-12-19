@@ -25,6 +25,10 @@ All Patches Applied (historically vs dabbaba.c.orig + newly added):
    - Fast-TC timing: centisecond `target_cs`/`hard_cs`/`st_cs`/`fischer_inc_cs`, `henttid()` double precision, `timepctmovesofar()`, `st <double>` and `level <mps> <MM:SS> <inc>`, `pc_speed()` bounds (`<= 5000`), frequent node polling (`512`/`4096`), `tpctmsf > 110` escape from `extended_search_this_iteration` lock, `iteration == 1` fallback move capture.
 2. Newly Added in This Audit:
    - Dynamic TT resizing (`resize_hash`, `feature memory=1`, XBoard `memory <MB>` handler, and `free(compa)`/`free(farp)` cleanup) in `dabbaba-418-ja/src/dabbaba.c` (both OpenBench and CSRL mirrors).
+3. Reliability, Timing & Safety Audit Patch (2026-12-18):
+   - Removed redundant `farp`/`hashint` 16-byte copy in `read_hash`/`write_hash`/`resize_hash` (uses `compa` directly and doubles effective TT entry count at `128 MB`).
+   - Switched `henttid()` on non-Windows to `clock_gettime(CLOCK_MONOTONIC, ...)`, raised `safe_rem` anti-flagging margin from `6 cs` to `10 cs`, included `<sys/select.h>`, and fixed `select(fileno(stdin) + 1, ...)`.
+   - Fixed `score_locked[x]=false` loop bound (`< max_moves_in_table`), `find_move_index` (`>= max_moves_in_table`), `move_pointer[ply] >= mobilitet[ply]` short-circuit order, `move_to[ply_1]` negative-index guard when `ply == 0`, `feld+20 < 100` bound, `abs(il1)` 32-bit signed overflow in Zobrist init, and `turn_gamesaving_on()` guard against truncating shared `games.txt`.
 
 User Help Needed:
 None.

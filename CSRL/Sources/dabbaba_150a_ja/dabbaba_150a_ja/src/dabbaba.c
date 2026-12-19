@@ -2027,7 +2027,17 @@ void scanf_string()
 
 double henttid()
 // returnerer antal hundreddele sekunder siden programstart...
-{timeused=(double)clock()*(100.0/CLOCKS_PER_SEC); timeusedthismove=timeused-timemovestart; return timeused;}
+{
+#ifndef _WIN32
+  {struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   timeused=(double)ts.tv_sec*100.0+(double)ts.tv_nsec/1.0e7;}
+#else
+  timeused=(double)clock()*(100.0/CLOCKS_PER_SEC);
+#endif
+  timeusedthismove=timeused-timemovestart;
+  return timeused;
+}
 
 int timepctmovesofar()
 
@@ -2437,7 +2447,7 @@ void w_prevalue_moves()
 
  //                      check denne goto.........
 
-       if (attack_w_min[to]>=w_p) pre_value=+5;
+       if (to<=h8 && attack_w_min[to]>=w_p) pre_value=+5;
        else                       pre_value=0;
 
 
@@ -4088,7 +4098,7 @@ int wbauerbewertung(int feld,int reihe, int linie)
       {
       wert -= 10;
       if ((attack_b_min[feld+10] equal b_p)   or
-          (attack_b_min[feld+20] equal b_p and attack_w_min[feld+20] != w_p)
+          (feld+20<100 and attack_b_min[feld+20] equal b_p and attack_w_min[feld+20] != w_p)
          )
          {wert -= 15;
           if (sbauern[linie]==0)
@@ -7557,7 +7567,7 @@ void calculate_secprmove()
        target_cs = target_cs * 1.4;
    }
    if (max_time > 0) {
-       double safe_rem = (max_time > 12) ? (double)(max_time - 6) : (double)max_time * 0.40;
+       double safe_rem = (max_time > 20) ? (double)(max_time - 10) : (double)max_time * 0.40;
        double max_safe = safe_rem * 0.35;
        if (max_safe < 1.0) max_safe = 1.0;
        if (target_cs > max_safe) target_cs = max_safe;
@@ -7742,7 +7752,7 @@ level_ready:
        //nu ll mo ve[ply]=99;        // dirtysmart, but not enough...
       }
 
-   for (x=0; x<=max_moves_in_table; ++x)
+   for (x=0; x<max_moves_in_table; ++x)
       {
              score_locked[x]=false;
              }
@@ -8360,7 +8370,8 @@ void end_selfplay_game()
 }
 
 void turn_gamesaving_on()
-{   
+{
+   if (xboard) return;   
     if (save_games equal false)
       {
        save_games=true;
@@ -9410,7 +9421,7 @@ hash_maxindex-=1;
 
    status=normal_game;
 
-   turn_gamesaving_on();
+   if (save_games) turn_gamesaving_on();
 
    new_game(); 
    {

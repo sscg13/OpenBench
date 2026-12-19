@@ -26,6 +26,10 @@ All Patches Applied (historically vs dabbaba.c.orig + newly added):
 2. Newly Added in This Audit:
    - Dynamic TT resizing (`resize_hash`, `feature memory=1`, XBoard `memory <MB>` handler, and `free(compa)`/`free(farp)` cleanup) in `dabbaba_262_ja/src/dabbaba.c` (both OpenBench and CSRL mirrors).
    - Linux Portability Patch: guarded `<windows.h>` and `int getch(void);` with `#ifdef _WIN32`, added `<sys/select.h>` and empty `far`/`CDECL` + `random -> dabbaba_random` shims under `#ifndef _WIN32` (avoiding glibc `random()` and `CDECL` clashes), added a POSIX `select()` implementation of `bioskey()` matching Dabbaba 4.18 (with `fd + 1`), and used `getchar()` in `press_any_key_to_continue()` on non-Windows.
+   - Reliability, Timing & Safety Audit Patch (2026-12-18):
+     - Removed redundant `farp`/`hashint` 16-byte copy in `read_hash`/`write_hash`/`resize_hash` (uses `compa` directly and doubles effective TT entry count at `128 MB`).
+     - Switched `henttid()` on non-Windows to `clock_gettime(CLOCK_MONOTONIC, ...)` and raised `safe_rem` anti-flagging margin from `6 cs` to `10 cs`.
+     - Fixed `score_locked[x]=false` loop bound (`< max_moves_in_table`), `move_to[ply_1]` negative-index guard when `ply == 0`, `feld+20 < 100` bound, `men_value[0-attack_b_min[to]]` and `men_value[attack_w_min[to]]` sentinel guards, `abs(il1)` 32-bit signed overflow in Zobrist init, and `turn_gamesaving_on()` guard against truncating shared `games.txt`.
 
 User Help Needed:
 None.

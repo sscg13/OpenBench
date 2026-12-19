@@ -1852,6 +1852,7 @@ int bioskey(void) {
 #else
 
 /* Non-windows version */
+#include <sys/select.h>
 int bioskey(void) {
   fd_set readfds;
   struct timeval timeout;
@@ -1861,7 +1862,7 @@ int bioskey(void) {
    /* Set to timeout immediately */
   timeout.tv_sec = 0;
   timeout.tv_usec = 0;
-  select(16, &readfds, 0, 0, &timeout);
+  select(fileno(stdin) + 1, &readfds, 0, 0, &timeout);
 
   return (FD_ISSET(fileno(stdin), &readfds));
 }
@@ -2553,8 +2554,7 @@ void read_hash(unsigned long int key)
 
 hash=compa[key];
 
-     {for (hz=0; hz<=7; ++hz) *(hashint+hz)=*(farp+key*8+hz);
-      memcpy(&hash, hashint, 16);
+     {
 	 if (key==show_hash_idx) {screen_hash_read(); shop();}
      }
 }
@@ -2565,10 +2565,7 @@ void write_hash(unsigned long int key)
    {if (key<hash_maxindex and key>0)
      {
      compa[key]=hash;
-        {memcpy(hashint, &hash, 16);
-         for (hz=0; hz<=7; ++hz) *(farp+key*8+hz)=*(hashint+hz);
 
-        }
 	 if (key==show_hash_idx) {screen_hash_write(); shop();}
      }
 	else {++tv_hash_error; happens[0]='#';}
@@ -2580,7 +2577,7 @@ void resize_hash(int mb)
     unsigned long int elems = HASHELEM;
     if (mb > 0) {
         unsigned long long budget = (unsigned long long)mb * 1024ULL * 1024ULL;
-        unsigned long long per_entry = (unsigned long long)(sizeof(hash_struct) + 8 * sizeof(int));
+        unsigned long long per_entry = (unsigned long long)sizeof(hash_struct);
         elems = 256;
         while ((unsigned long long)(elems * 2) * per_entry <= budget && elems < (1UL << 24)) {
             elems *= 2;
@@ -2588,17 +2585,11 @@ void resize_hash(int mb)
     }
     {
         hash_struct *new_compa = (hash_struct *)calloc((size_t)elems, sizeof(hash_struct));
-        int *new_farp = (int *)calloc((size_t)elems * 8, sizeof(int));
-        if (new_compa && new_farp) {
+        if (new_compa) {
             if (compa) free(compa);
-            if (farp) free(farp);
             compa = new_compa;
-            farp = new_farp;
             hash_maxindex = elems - 1;
             hash_totbytes = elems * (unsigned long int)sizeof(hash_struct);
-        } else {
-            if (new_compa) free(new_compa);
-            if (new_farp) free(new_farp);
         }
     }
 }
@@ -2757,7 +2748,17 @@ void scanf_string()
 
 double henttid()
 // returnerer antal hundreddele sekunder siden programstart...
-{++tv_henttid; timeused=(double)clock()*(100.0/CLOCKS_PER_SEC); timeusedthismove=timeused-timemovestart; return timeused;}
+{++tv_henttid; 
+#ifndef _WIN32
+  {struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   timeused=(double)ts.tv_sec*100.0+(double)ts.tv_nsec/1.0e7;}
+#else
+  timeused=(double)clock()*(100.0/CLOCKS_PER_SEC);
+#endif
+  timeusedthismove=timeused-timemovestart;
+  return timeused;
+}
 
 int timepctmovesofar()
 {if (target_cs > 0.0) return (int)(((henttid()-timemovestart+pb_opponents_time)*100.0) / target_cs);
@@ -2983,7 +2984,7 @@ int find_move_index_at_ply( char *fr,  char *to,  char fply)
 {int x=0;
  loop:
 
- if (x>max_moves_in_table) {
+ if (x>=max_moves_in_table) {
               return -1;}
 
  if (*fr equal move_fr [fply][x] and *to equal move_to [fply][x]) return x;
@@ -2995,7 +2996,7 @@ int find_move_index( char *fr,  char *to)
 {int x=0;
  loop: 
 
- if (x>max_moves_in_table) {
+ if (x>=max_moves_in_table) {
 
               printf("\nLooooooooooop! find-move-index %d %d \n\n", *fr, *to);
 		      shop();            
@@ -4461,7 +4462,7 @@ w_again:
 
 
 
-   preval_to=move_to[ply_1][ move_pointer[ply_1]]; frsq_a1h8=0; 
+   preval_to=(ply_1>=0 && move_pointer[ply_1]>=0 && move_pointer[ply_1]<max_moves_in_table) ? move_to[ply_1][move_pointer[ply_1]] : 0; frsq_a1h8=0; 
    for (move_point=0; move_fr[ply][move_point] != stop; ++move_point)
       {fr=move_fr[ply][move_point]; to=move_to[ply][move_point]; 
 
@@ -4722,7 +4723,7 @@ void b_prevalue_moves()
 oldnew=1;
 if (oldnew==1)   b_pre_makestart_SEE(); 
 
-   preval_to=move_to[ply_1][ move_pointer[ply_1]]; frsq_a1h8=0; 
+   preval_to=(ply_1>=0 && move_pointer[ply_1]>=0 && move_pointer[ply_1]<max_moves_in_table) ? move_to[ply_1][move_pointer[ply_1]] : 0; frsq_a1h8=0; 
    for (move_point=0; move_fr[ply][move_point] != stop; ++move_point)
       {fr=move_fr[ply][move_point]; to=move_to[ply][move_point];
        
@@ -7084,7 +7085,7 @@ wb1:
       wert -= 10;
 	  pawnstatus[feld]='R'; 
       if ((attack_b_min[feld+10] equal b_p)   or
-          (attack_b_min[feld+20] equal b_p and attack_w_min[feld+20] != w_p)
+          (feld+20<100 and attack_b_min[feld+20] equal b_p and attack_w_min[feld+20] != w_p)
          )
          {wert -= 15;
           if (sbauern[linie]==0)
@@ -12270,11 +12271,11 @@ void everplay_setup()
  char pb_move_guessed()
 {   char zmove[5];
      pb_move_received[4]=0;
-   p99_a1_h8(&pb_move_fr); strlcpy(zmove,p99,BUFFERSIZE);
-   p99_a1_h8(&pb_move_to); strlcpy(zmove+2,p99,BUFFERSIZE);
+   p99_a1_h8(&pb_move_fr); strlcpy(zmove,p99,sizeof(zmove));
+   p99_a1_h8(&pb_move_to); strlcpy(zmove+2,p99,sizeof(zmove)-2);
    zmove[4]=0;
    if (strcmp(".",pb_move_received) equal 0)
-      strlcpy(pb_move_received,zmove,BUFFERSIZE);
+      strlcpy(pb_move_received,zmove,sizeof(pb_move_received));
    if (strcmp(zmove,pb_move_received) equal 0) return true;
    else                                        return false;
 }
@@ -12464,7 +12465,7 @@ titanic:
           if (pv_on) {
 			 dumdouble=henttid();
 // this line comes out at the start of each iteration....  in DOS 
-             printf("\n%d %d %f %f ", iteration, 0, timeusedthismove, tv_nodes);   // hmmmm
+             if (!xboard) printf("\n%d %d %f %.0f ", iteration, 0, timeusedthismove, tv_nodes);   // hmmmm
  
              if (iteration equal 222 or iteration equal 333)   // hmmmmmmmmm
 				{dum=vurdering();
@@ -12833,8 +12834,8 @@ her:
 
      plybeforewhile=ply;
 //     while ( move_pointer[ply]>=mobilitet[ply] )    // hmmm  når ply er 0 sættes mobilitet[0] til -44
-     while ( move_fr[ply][move_pointer[ply]]==stop 
-			or move_pointer[ply]>=mobilitet[ply]
+     while ( move_pointer[ply]>=mobilitet[ply]
+			or move_fr[ply][move_pointer[ply]]==stop
 			) 
     { 	
 		if (discztrace>0 and ply<=discztrace) fprintf(fp," while");	
@@ -13221,7 +13222,7 @@ void calculate_secprmove()
        target_cs = target_cs * 1.4;
    }
    if (max_time > 0) {
-       double safe_rem = (max_time > 12) ? (double)(max_time - 6) : (double)max_time * 0.40;
+       double safe_rem = (max_time > 20) ? (double)(max_time - 10) : (double)max_time * 0.40;
        double max_safe = safe_rem * 0.35;
        if (max_safe < 1.0) max_safe = 1.0;
        if (target_cs > max_safe) target_cs = max_safe;
@@ -13499,7 +13500,7 @@ level_ready:
        //nu ll mo ve[ply]=99;        // dirtysmart, but not enough...
       }
 
-   for (x=0; x<=max_moves_in_table; ++x)
+   for (x=0; x<max_moves_in_table; ++x)
       {
              score_locked[x]=false;
              }
@@ -13644,8 +13645,8 @@ void menu_diverse()
        printf("\n\n? ");
        scanf_char(&valg); valg=toupper(valg);
        if (valg equal '1')
-          {if (men_letter[0] equal 'B') strlcpy(men_letter,"P  NBRQK",BUFFERSIZE);
-           else                         strlcpy(men_letter,"B  SLTDK",BUFFERSIZE);
+          {if (men_letter[0] equal 'B') strlcpy(men_letter,"P  NBRQK",sizeof(men_letter));
+           else                         strlcpy(men_letter,"B  SLTDK",sizeof(men_letter));
           }
       
        
@@ -13956,45 +13957,45 @@ void testfil()
    printf("  (e=endgame, i=insufmat, rb=rookbish\n");
    printf("  b=badmoves, bt=bt2630, c=Colditz, l=Larsen1,");
    printf(" m=matesrch, t=timetest)\n\n? ");
-   scanf_string(); strlcpy(filnavn, xxx,BUFFERSIZE);
+   scanf_string(); strlcpy(filnavn, xxx,sizeof(filnavn));
    if (!strcmp(filnavn,"b")) {
-                           strlcpy(filnavn,"badmoves.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"badmoves.epd",sizeof(filnavn));
                            normal_epd = false;
                            }else
    if (!strcmp(filnavn,"bt")) {
-                            strlcpy(filnavn,"bt2630.epd",BUFFERSIZE);
+                            strlcpy(filnavn,"bt2630.epd",sizeof(filnavn));
                             normal_epd=false;
                             }else
    if (!strcmp(filnavn,"c")) {
-                           strlcpy(filnavn,"Colditz.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"Colditz.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else
    if (!strcmp(filnavn,"e")) {
-                           strlcpy(filnavn,"endgmate.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"endgmate.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else
    if (!strcmp(filnavn,"i")     ) {
-                           strlcpy(filnavn,"insufmat.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"insufmat.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else
    if (!strcmp(filnavn,"rb")) {
-                            strlcpy(filnavn,"rookbish.epd",BUFFERSIZE);
+                            strlcpy(filnavn,"rookbish.epd",sizeof(filnavn));
                             normal_epd=false;
                             }else
    if (!strcmp(filnavn,"l")) {
-                           strlcpy(filnavn,"Larsen1.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"Larsen1.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else
    if (!strcmp(filnavn,"m")) {
-                           strlcpy(filnavn,"matesrch.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"matesrch.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else
    if (!strcmp(filnavn,"h")) {
-                           strlcpy(filnavn,"hash.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"hash.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else
    if (!strcmp(filnavn,"t")) {
-                           strlcpy(filnavn,"timetest.epd",BUFFERSIZE);
+                           strlcpy(filnavn,"timetest.epd",sizeof(filnavn));
                            normal_epd=false;
                            }else{
                            normal_epd=true;
@@ -14004,7 +14005,7 @@ void testfil()
    filptr = fopen(filnavn,"r");
    if (filptr equal NULL)
       {printf("Bad OPEN of file..."); goto testfil_exit;}
-   strlcpy(solution_xxx,"..................................................",BUFFERSIZE);
+   strlcpy(solution_xxx,"..................................................",sizeof(solution_xxx));
    run_test = true; init_hash(); mpc=0; score_previous_move=0;
    printf("Which position number do you want (0=all)\n? ");
    scanf_int(&posnr); gemposnr=posnr;
@@ -14156,7 +14157,8 @@ void end_selfplay_game()
 }
 
 void turn_gamesaving_on()
-{   
+{
+   if (xboard) return;   
     if (save_games equal false)
       {
        save_games=true;
@@ -15314,7 +15316,7 @@ hash_maxindex-=1;
     
 //    hash_totbytes=32768;
     resize_hash(0);
-    if (swhash>0) printf("allocated %lu bytes for hashtables\n", hash_totbytes + (hash_maxindex + 1) * (unsigned long int)(8 * sizeof(int)));
+    if (swhash>0) printf("allocated %lu bytes for hashtables\n", hash_totbytes);
 // end of new big hash
 
 
@@ -15334,10 +15336,8 @@ hash_maxindex-=1;
 			            }  
 //        randi_id [x][y]=il1*256*256+il2;
 //        randi_idx[x][y]=il3*256*256+il4; 
-        randi_id [x][y]=abs(il1)+abs(il2);
-		if (randi_id [x][y]<10000000) printf(" <10m "); 
-        randi_idx[x][y]=abs(il3)+abs(il4);
-		if (randi_idx [x][y]<10000000) printf(" <10m "); 
+        randi_id [x][y]=(unsigned long int)(il1 & 0x7fffffffUL)+(unsigned long int)(il2 & 0x7fffffffUL);
+        randi_idx[x][y]=(unsigned long int)(il3 & 0x7fffffffUL)+(unsigned long int)(il4 & 0x7fffffffUL);
 //        printf("\n randi-id=%22d ", randi_id [x][y]=il1+il2);            
 //        randi_id [x][y]=random()*256*256+random();
 //        randi_idx[x][y]=random()*256*256+random();
@@ -15414,7 +15414,7 @@ printf("\n End of check-hashtables\n");
 
    status=normal_game;
 
-   turn_gamesaving_on();
+   if (save_games) turn_gamesaving_on();
 
    new_game(); 
 
@@ -15471,7 +15471,6 @@ aaa:
                                fclose(pgn);
                               }
   
-  if (farp) free(farp);
   if (compa) free(compa);
 //shit:
    return true;
