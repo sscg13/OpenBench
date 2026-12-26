@@ -65,6 +65,27 @@
     "exe_var": "EXE",
     "clean_after": true
   },
+  "fairy-stockfish-011226-shatranj-27f6cf35e3fc": {
+    "source_dir": "Fairy-Stockfish-011226",
+    "shared_binary_from": "fairy-stockfish-011226-hce",
+    "copy_files": [
+      {"src": "src/shatranj-27f6cf35e3fc.nnue", "dst": "shatranj-27f6cf35e3fc.nnue", "required": true}
+    ]
+  },
+  "fairy-stockfish-011226-shatranj-2859a2411c29": {
+    "source_dir": "Fairy-Stockfish-011226",
+    "shared_binary_from": "fairy-stockfish-011226-hce",
+    "copy_files": [
+      {"src": "src/shatranj-2859a2411c29.nnue", "dst": "shatranj-2859a2411c29.nnue", "required": true}
+    ]
+  },
+  "fairy-stockfish-011226-shatranj-a02db369a1e2": {
+    "source_dir": "Fairy-Stockfish-011226",
+    "shared_binary_from": "fairy-stockfish-011226-hce",
+    "copy_files": [
+      {"src": "src/shatranj-a02db369a1e2.nnue", "dst": "shatranj-a02db369a1e2.nnue", "required": true}
+    ]
+  },
   "tilted-17": {
     "source_dir": "Tilted-17",
     "exe_var": "EXE"

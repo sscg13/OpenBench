@@ -490,6 +490,19 @@ class CSRLWorker:
         out_bin = os.path.join(eng_dir, out_name)
         stamp_path = os.path.join(eng_dir, '.build_stamp.json')
 
+        if recipe.get('shared_binary_from'):
+            base_slug = recipe['shared_binary_from']
+            base_recipe = self.recipes.get(base_slug)
+            if not base_recipe:
+                raise RuntimeError(
+                    f'Engine "{name}" references missing shared_binary_from recipe "{base_slug}"'
+                )
+            base_bin, _ = self.build_from_source({'slug': base_slug, 'name': base_slug}, base_recipe)
+            with self._cache_lock(f'engine_{slug}'):
+                self._copy_recipe_files(recipe, src_dir, eng_dir)
+                self._download_companion_files(eng_info, eng_dir)
+            return base_bin, eng_dir
+
         with self._cache_lock(f'engine_{slug}'):
             stamp = _source_stamp(src_dir)
             cached_ok = os.path.isfile(out_bin) and os.path.isfile(stamp_path)
@@ -499,6 +512,7 @@ class CSRLWorker:
                         prev = json.load(fh)
                     if prev.get('stamp') == stamp and prev.get('platform') == self.platform:
                         ensure_executable(out_bin)
+                        self._copy_recipe_files(recipe, src_dir, eng_dir, only_missing=True)
                         self._download_companion_files(eng_info, eng_dir)
                         return out_bin, eng_dir
                 except (OSError, ValueError):
@@ -545,12 +559,7 @@ class CSRLWorker:
             if not os.path.isfile(out_bin):
                 raise RuntimeError(f'Build of {name} did not produce {out_bin}')
 
-            for item in recipe.get('copy_files') or []:
-                src_file = os.path.join(src_dir, item['src'])
-                dst_file = os.path.join(eng_dir, item.get('dst') or os.path.basename(item['src']))
-                if os.path.isfile(src_file):
-                    os.makedirs(os.path.dirname(dst_file), exist_ok=True)
-                    shutil.copy2(src_file, dst_file)
+            self._copy_recipe_files(recipe, src_dir, eng_dir)
 
             ensure_executable(out_bin)
             self._download_companion_files(eng_info, eng_dir)
@@ -559,6 +568,25 @@ class CSRLWorker:
                 json.dump({'stamp': stamp, 'platform': self.platform, 'source_dir': recipe['source_dir']}, fh)
 
             return out_bin, eng_dir
+
+    def _copy_recipe_files(self, recipe, src_dir, eng_dir, only_missing=False):
+        for item in recipe.get('copy_files') or []:
+            src_file = os.path.join(src_dir, item['src'])
+            dst_file = os.path.join(eng_dir, item.get('dst') or os.path.basename(item['src']))
+            if only_missing and os.path.isfile(dst_file):
+                continue
+            if os.path.isfile(src_file):
+                if os.path.isfile(dst_file):
+                    try:
+                        s_st, d_st = os.stat(src_file), os.stat(dst_file)
+                        if s_st.st_size == d_st.st_size and int(s_st.st_mtime) == int(d_st.st_mtime):
+                            continue
+                    except OSError:
+                        pass
+                os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+                shutil.copy2(src_file, dst_file)
+            elif item.get('required'):
+                raise RuntimeError(f'Required companion file missing: {src_file}')
 
     def _download_companion_files(self, eng_info, eng_dir):
         for fspec in eng_info.get('files') or []:
@@ -682,6 +710,8 @@ class CSRLWorker:
         opts.setdefault('Hash', hash_mb)
         opts.setdefault('Threads', threads)
         for k, v in opts.items():
+            if isinstance(v, bool):
+                v = 'true' if v else 'false'
             args.append(f'option.{k}={v}')
         return args
 
