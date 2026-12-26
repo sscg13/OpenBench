@@ -1,9 +1,9 @@
 Engine / Version: Prolix 01/02/25 (Prolix-010225)
 Original Internet Source:
-- Upstream Repository: https://github.com/sscg13/Prolix
+- Upstream Repository: https://github.com/sscg13/Prolix (commit a1590fe62dc4 "Minor fixes (#1)", 2025-01-03)
 - Author: Chris Bao (sscg13)
 - License: MIT License (LICENSE file present)
-- Notes: Falls between commit 94fc67f0f3c2 (2024-12-20, "Remove Deprecated Tuner File") and commit a1590fe62dc4 (2025-01-03, "Minor fixes (#1)") on `main`; no tagged release on GitHub.
+- Notes: Verified exact match to commit `a1590fe62dc4` on `main` (already contains `shatranj-net14.nnue`, `last` repetition bound, and `std::endl` flushes); no tagged release on GitHub.
 
 NNUE Weights:
 - Applicable: Yes (embedded via `incbin.h` at compile time using `EVALFILE := shatranj-net14.nnue`; runtime `EvalFile` UCI option default `<internal>`)
@@ -14,6 +14,8 @@ NNUE Weights:
 
 128 MB Hash Support:
 - Verified Mechanism: UCI option `Hash` (type spin, default 128, min 1, max 1024 MiB) in `Prolix.cpp`. Default `TTsize = 8388608` (`sizeof(TTentry) == 16` bytes -> 8,388,608 * 16 = 128 MiB). `setoption name Hash value X` sets `TTsize = 65536 * sum` (`65536 * 16 = 1 MiB/MB`).
+- Prior Local Modifications vs upstream `a1590fe62dc4` (pre-audit):
+  - `Prolix.cpp`: set `id name Prolix 01/02/25` and `myname="Prolix 01/02/25"`; changed `Hash` default from `32` to `128` and `TTsize` from `2097152` to `8388608`; normalized XBoard score output (`normalscore = (abs(score) < 27000) ? normalize(score) : score`).
 - Patch Applied for Hash: Guarded `sum >= 1 && sum <= 1024` in `Prolix.cpp`.
 
 Code Review Findings & Patches Applied (`Prolix.cpp`, `board.cpp`):

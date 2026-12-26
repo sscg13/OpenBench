@@ -610,8 +610,8 @@ int Engine::alphabeta(int alpha, int beta, int depth, int ply, bool nmp){
         return 0;
     }
 
-    //70-move rule check (modified to 50 mr for CSRL)
-    if (chm[thm] >= 100){
+    //70-move rule check
+    if (chm[thm] >= 140){
         return 0;
     }
 

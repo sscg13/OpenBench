@@ -3,7 +3,7 @@ Tilted 27 (Shatranj engine, BMI2/POPCNT)
 
 Original Internet Source:
 - Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
-- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — verified upstream commit `f02fc48`, "Tilted 27 (2730)")
 
 NNUE Weights:
 N/A (classical hand-crafted evaluation)
@@ -15,6 +15,8 @@ FIXED 128 MiB HARDCODED TT (UCI `Hash` OPTION MISSING / `setoption` IGNORED).
 - Live test on `Tilted-Archive/Tilted-27.exe` (`uci / setoption name Hash value 128 / isready / position startpos / go depth 3 / quit`) runs using the fixed 128 MiB table (`bestmove d2d3`).
 
 All Patches Applied (historically in CSRL/Sources):
+- `versionID` changed from upstream `"Tilted Shatranj 27"` to `"Tilted 27"`.
+- Upstream `0x100000` TT (`& 0xFFFFF`) changed locally to `3355443` (`% 3355443`, 128 MiB).
 - Clean stdin EOF termination (`std::getline` + `\r` strip) and flushed UCI output (`std::endl`).
 - `STiltedMoveGenV5.cpp`: `'f'`/`'F'` promotion mapping in `sendMove()`; `readFen()` FEN (`posChars`) + `beginZobristHash()` + `chm[0]` + trailing `moves ...` parsing.
 - `STiltedSearchEvalV4.cpp` & `STiltedMoveGenV5.cpp`: `std::chrono::steady_clock` timing; `kingBare()` bare-king rules; `bestMove == 0` -> `bestmove 0000` fallback; `tTime`/`tDepth` clamping.

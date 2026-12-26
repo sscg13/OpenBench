@@ -3,7 +3,7 @@ Tilted 29 (Shatranj engine, BMI2/POPCNT)
 
 Original Internet Source:
 - Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
-- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — verified upstream commit `299afa723bec`, "Tilted 29 (2980)")
 
 NNUE Weights:
 N/A (classical hand-crafted evaluation)
@@ -15,6 +15,9 @@ GAP IN UCI ADVERTISEMENT (ALLOCATES 128 MiB INTERNALLY, BUT REPORTS `Hash min 32
 - Live test on `Tilted-Archive/Tilted-29.exe` (`uci / setoption name Hash value 128 / isready / position startpos / go depth 3 / quit`) returns `bestmove c2c3` while reporting `option name Hash type spin default 32 min 32 max 32`.
 
 All Patches Applied (historically in CSRL/Sources):
+- `versionID` changed from upstream `"Tilted Shatranj 28-dev"` to `"Tilted 29"` and removed the `"(with much help from sscg13 and ChessMaster121)"` banner line.
+- Upstream `0x100000` TT (`& 0xFFFFF`) changed locally to `3355443` (`% 3355443`, 128 MiB).
+- Restored `STiltedSearchEvalV4.cpp` 70-move rule check from `if (chm[thm] >= 100)` (prior CSRL 50-move edit) back to upstream `if (chm[thm] >= 140)` (2026-12-26).
 - Clean stdin EOF termination (`std::getline` + `\r` strip) and flushed UCI output (`std::endl`).
 - `STiltedMoveGenV5.cpp`: `'f'`/`'F'` promotion mapping in `sendMove()`; `readFen()` FEN (`posChars`) + `beginZobristHash()` + `chm[0]` + trailing `moves ...` parsing.
 - `STiltedSearchEvalV4.cpp` & `STiltedMoveGenV5.cpp`: `std::chrono::steady_clock` timing; `kingBare()` bare-king rules; `bestMove == 0` -> `bestmove 0000` fallback; `tTime`/`tDepth` clamping.

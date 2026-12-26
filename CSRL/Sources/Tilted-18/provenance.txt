@@ -3,7 +3,7 @@ Tilted 18 (Shatranj engine)
 
 Original Internet Source:
 - Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
-- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — verified upstream commit `7f3effec1283`, "Final ZH Fixes (change exe version)")
 
 NNUE Weights:
 N/A (classical hand-crafted evaluation)

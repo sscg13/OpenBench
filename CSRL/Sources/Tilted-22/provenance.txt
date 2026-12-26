@@ -3,7 +3,7 @@ Tilted 22 (Shatranj engine)
 
 Original Internet Source:
 - Author: Nathaniel Potter (GitHub: TheTilted096 -> renamed to THETILTED1)
-- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — historical commit snapshot)
+- Repository: https://github.com/THETILTED1/Tilted-Shatranj-Engine (formerly https://github.com/TheTilted096/Tilted-Shatranj-Engine; no tagged GitHub releases — verified upstream commit `4bfcdf64e77c`, "Engine prints Tilted 22")
 
 NNUE Weights:
 N/A (classical hand-crafted evaluation)
@@ -15,6 +15,7 @@ FIXED 128 MiB HARDCODED TT (UCI `Hash` OPTION MISSING / `setoption` IGNORED).
 - Live test on `Tilted-Archive/Tilted-22.exe` (`uci / setoption name Hash value 128 / isready / position startpos / go depth 3 / quit`) runs using the fixed 128 MiB table (`bestmove b1c3`).
 
 All Patches Applied (historically in CSRL/Sources):
+- Upstream `0x100000` TT (`& 0xFFFFF`) changed locally to `4194304` (`% 4194304`, 128 MiB).
 - Clean stdin EOF termination (`std::getline` + `\r` strip) and flushed UCI output (`std::endl`).
 - `STiltedMoveGen.cpp`: `'f'`/`'F'` promotion mapping in `sendMove()`; `readFen()` FEN + `zobristHashPosition()` + `currentHalfMoves[0]` + trailing `moves ...` parsing.
 - `STiltedSearchEval.cpp` & `STiltedMoveGen.cpp`: `std::chrono::steady_clock` replacing detached timing thread; `kingBare()` bare-king rules; `bestMove == 0` -> `bestmove 0000` fallback; `tTime`/`tDepth` clamping.

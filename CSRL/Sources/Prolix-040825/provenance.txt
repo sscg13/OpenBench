@@ -14,6 +14,9 @@ NNUE Weights:
 
 128 MB Hash Support:
 - Verified Mechanism: UCI option `Hash` (type spin, default 128, min 1, max 1024 MiB) in `uci.cpp`. Default `TTsize = 8388608` (`sizeof(TTentry) == 16` bytes -> 128 MiB). `setoption name Hash value X` sets `TTsize = 65536 * sum`.
+- Prior Local Modifications vs upstream `930a4e76e450` (pre-audit):
+  - `uci.cpp`/`xboard.cpp`/`engine.h`: set `id name Prolix 04/08/25` and `myname="Prolix 04/08/25"`; changed `Hash` default from `32` to `128` and `TTsize` from `2097152` to `8388608`.
+  - `search.cpp`: normalized XBoard score output (`normalscore = (abs(score) < 27000) ? normalize(score) : score`).
 - Patch Applied for Hash: Guarded `sum >= 1 && sum <= 1024` in `uci.cpp`.
 
 Code Review Findings & Patches Applied (`Prolix.cpp`, `uci.cpp`, `xboard.cpp`, `search.cpp`, `board.cpp`):
