@@ -20,7 +20,9 @@ SOURCES_BLACK_MAGIC := src/attacks/black_magic/attacks.cpp
 
 SUFFIX :=
 
-CXX := clang++
+ifeq ($(origin CXX),default)
+    CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+endif
 CXXFLAGS := -std=c++20 -O3 -flto -DNDEBUG -DOJ_NETWORK_FILE=\"$(EVALFILE)\" -DOJ_VERSION=$(VERSION)
 
 CXXFLAGS_NATIVE := -DOJ_NATIVE -march=native
@@ -60,7 +62,9 @@ endif
 
 ifneq (, $(findstring clang,$(COMPILER_VERSION)))
     ifneq ($(DETECTED_OS),Darwin)
-        LDFLAGS += -fuse-ld=lld
+        ifneq (,$(shell command -v ld.lld >/dev/null 2>&1 && echo ok))
+            LDFLAGS += -fuse-ld=lld
+        endif
     endif
     ifeq ($(DETECTED_OS),Windows)
         ifeq (,$(shell where llvm-profdata))
@@ -103,7 +107,7 @@ PROFILE_OUT = oj_profile$(SUFFIX)
 
 ifneq ($(PGO),on)
 define build
-    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2)$(SUFFIX) $(filter-out $(EVALFILE),$^)
+    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2$(SUFFIX),) $(filter-out $(EVALFILE),$^)
 endef
 else
 define build
@@ -111,7 +115,7 @@ define build
     ./$(PROFILE_OUT) bench
     $(RM) $(PROFILE_OUT)
     $(PGO_MERGE)
-    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2)$(SUFFIX) $(PGO_USE) $(filter-out $(EVALFILE),$^)
+    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2$(SUFFIX),) $(PGO_USE) $(filter-out $(EVALFILE),$^)
     $(RM) *.profraw
     $(RM) sp.profdata
 endef
@@ -156,4 +160,5 @@ sse41-popcnt: $(EVALFILE) $(SOURCES_COMMON) $(SOURCES_BLACK_MAGIC)
 	$(call build,SSE41_POPCNT,sse41-popcnt)
 
 clean:
+	rm -f $(EXE) $(EXE)-native $(EXE)-tunable $(EXE)-vnni512 $(EXE)-avx512 $(EXE)-avx2-bmi2 $(EXE)-avx2 $(EXE)-sse41-popcnt *.exe *.profraw sp.profdata oj_profile oj_profile.exe
 

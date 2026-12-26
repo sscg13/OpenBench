@@ -18,7 +18,9 @@ SOURCES_BLACK_MAGIC := src/attacks/black_magic/attacks.cpp
 
 SUFFIX :=
 
-CXX := clang++
+ifeq ($(origin CXX),default)
+    CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+endif
 # silence warning for fathom
 CXXFLAGS := -std=c++20 -O3 -flto -DNDEBUG -DSPJ_NETWORK_FILE=\"$(EVALFILE)\" -DSPJ_VERSION=$(VERSION) -D_SILENCE_CXX20_ATOMIC_INIT_DEPRECATION_WARNING
 
@@ -60,7 +62,9 @@ endif
 
 ifneq (, $(findstring clang,$(COMPILER_VERSION)))
     ifneq ($(DETECTED_OS),Darwin)
-        LDFLAGS += -fuse-ld=lld
+        ifneq (,$(shell command -v ld.lld >/dev/null 2>&1 && echo ok))
+            LDFLAGS += -fuse-ld=lld
+        endif
     endif
     ifeq ($(DETECTED_OS),Windows)
         ifeq (,$(shell where llvm-profdata))
@@ -103,7 +107,7 @@ PROFILE_OUT = SPJ_profile$(SUFFIX)
 
 ifneq ($(PGO),on)
 define build
-    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2)$(SUFFIX) $^
+    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2$(SUFFIX),) $^
 endef
 else
 define build
@@ -111,7 +115,7 @@ define build
     ./$(PROFILE_OUT) bench
     $(RM) $(PROFILE_OUT)
     $(PGO_MERGE)
-    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2)$(SUFFIX) $(PGO_USE) $^
+    $(CXX) $(CXXFLAGS) $(CXXFLAGS_$1) $(LDFLAGS) -o $(EXE)$(if $(NO_EXE_SET),-$2$(SUFFIX),) $(PGO_USE) $^
     $(RM) *.profraw
     $(RM) sp.profdata
 endef
@@ -145,4 +149,5 @@ sse41-popcnt: $(SOURCES_COMMON) $(SOURCES_BLACK_MAGIC)
 	$(call build,SSE41_POPCNT,sse41-popcnt)
 
 clean:
+	rm -f $(EXE) $(EXE)-native $(EXE)-tunable $(EXE)-avx512 $(EXE)-avx2-bmi2 $(EXE)-avx2 $(EXE)-sse41-popcnt *.exe *.profraw sp.profdata SPJ_profile SPJ_profile.exe
 

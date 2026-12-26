@@ -1,16 +1,26 @@
-EXE := Prolix-022924
-EVALFILE := shatranj-net2.nnue
+ifeq ($(OS),Windows_NT)
+	EXE ?= Prolix-022924.exe
+	ifeq ($(origin CXX),default)
+		CXX := g++
+	endif
+else
+	EXE ?= Prolix-022924
+	ifeq ($(origin CXX),default)
+		CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+	endif
+endif
 
+EVALFILE ?= shatranj-net2.nnue
 SOURCES := Engine.cpp
+CXXFLAGS ?= -O3 -march=native
+ALL_CXXFLAGS := $(CXXFLAGS) -std=c++23 -DEUNNfile=\"$(EVALFILE)\"
 
-CXX := clang++
-
-CXXFLAGS := -O3 -march=native -std=c++23 -DEUNNfile=\"$(EVALFILE)\"
-
-SUFFIX := .exe
-
-OUT := $(EXE)$(SUFFIX)
-
+all: $(EXE)
 
 $(EXE): $(SOURCES)
-	$(CXX) $^ $(CXXFLAGS) -o $(OUT)
+	$(CXX) $^ $(ALL_CXXFLAGS) -o $@
+
+clean:
+	rm -f $(EXE)
+
+.PHONY: all clean

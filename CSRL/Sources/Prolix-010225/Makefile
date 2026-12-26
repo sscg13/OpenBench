@@ -1,16 +1,26 @@
-EXE := Prolix-010225
-EVALFILE := shatranj-net14.nnue
+ifeq ($(OS),Windows_NT)
+	EXE ?= Prolix-010225.exe
+	ifeq ($(origin CXX),default)
+		CXX := g++
+	endif
+else
+	EXE ?= Prolix-010225
+	ifeq ($(origin CXX),default)
+		CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+	endif
+endif
 
+EVALFILE ?= shatranj-net14.nnue
 SOURCES := Prolix.cpp external/Fathom/tbprobe.cpp
+CXXFLAGS ?= -O3 -march=native
+ALL_CXXFLAGS := $(CXXFLAGS) -std=c++20 -DEUNNfile=\"$(EVALFILE)\"
 
-CXX := clang++
-
-CXXFLAGS := -O3 -march=native -DEUNNfile=\"$(EVALFILE)\"
-
-SUFFIX := .exe
-
-OUT := $(EXE)$(SUFFIX)
-
+all: $(EXE)
 
 $(EXE): $(SOURCES)
-	$(CXX) $^ $(CXXFLAGS) -o $(OUT)
+	$(CXX) $^ $(ALL_CXXFLAGS) -o $@
+
+clean:
+	rm -f $(EXE)
+
+.PHONY: all clean

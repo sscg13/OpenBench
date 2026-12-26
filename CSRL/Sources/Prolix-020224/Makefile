@@ -1,9 +1,13 @@
 ifeq ($(OS),Windows_NT)
 	EXE ?= Prolix-020224.exe
-	CXX ?= g++
+	ifeq ($(origin CXX),default)
+		CXX := g++
+	endif
 else
 	EXE ?= Prolix-020224
-	CXX ?= $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+	ifeq ($(origin CXX),default)
+		CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+	endif
 endif
 
 CXXFLAGS ?= -O3 -march=native
