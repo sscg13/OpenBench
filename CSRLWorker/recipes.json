@@ -7,6 +7,64 @@
     "source_dir": "Prolix-020224",
     "exe_var": "EXE"
   },
+  "prolix-022924": {
+    "source_dir": "Prolix-022924",
+    "exe_var": "EXE"
+  },
+  "prolix-050924": {
+    "source_dir": "Prolix-050924",
+    "exe_var": "EXE"
+  },
+  "prolix-080924": {
+    "source_dir": "Prolix-080924",
+    "exe_var": "EXE"
+  },
+  "prolix-010225": {
+    "source_dir": "Prolix-010225",
+    "exe_var": "EXE"
+  },
+  "prolix-040825": {
+    "source_dir": "Prolix-040825",
+    "exe_var": "EXE"
+  },
+  "prolix-080525": {
+    "source_dir": "Prolix-080525",
+    "exe_var": "EXE"
+  },
+  "prolix-102225": {
+    "source_dir": "Prolix-102225",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR"
+  },
+  "prolix-010426": {
+    "source_dir": "Prolix-010426",
+    "exe_var": "EXE",
+    "objdir_var": "OBJDIR"
+  },
+  "stormphranj-070": {
+    "source_dir": "Stormphranj-0.7.0",
+    "exe_var": "EXE"
+  },
+  "stormphranj-080": {
+    "source_dir": "Stormphranj-0.8.0",
+    "exe_var": "EXE"
+  },
+  "stormphranj-091": {
+    "source_dir": "Stormphranj-0.9.1",
+    "exe_var": "EXE"
+  },
+  "oranj-012": {
+    "source_dir": "Oranj-0.1.2",
+    "exe_var": "EXE"
+  },
+  "fairy-stockfish-011226-hce": {
+    "source_dir": "Fairy-Stockfish-011226",
+    "make_dir": "src",
+    "make_targets": ["build"],
+    "make_vars": {"ARCH": "x86-64-modern", "nnue": "no"},
+    "exe_var": "EXE",
+    "clean_after": true
+  },
   "tilted-17": {
     "source_dir": "Tilted-17",
     "exe_var": "EXE"
