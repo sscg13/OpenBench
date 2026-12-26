@@ -449,3 +449,47 @@ Draw rate (equal opponents) = 11.93 %
             self.assertEqual(payload['engines'][0]['record'], {'wins': 19, 'draws': 0, 'losses': 1})
             self.assertEqual(payload['engines'][0]['opponents'][0]['sd'], 0.0)
             self.assertEqual(payload['engines'][0]['opponents'][0]['cfs'], 50.0)
+
+
+class CSRLTagsTests(TestCase):
+    databases = {'default', 'csrl'}
+
+    def test_engine_tags_default_and_display(self):
+        from django.urls import reverse
+        from .admin import EngineAdminForm
+        from .models import Engine, RatingEntry, RatingList
+        from .ordo import serialize_rating_list_json
+
+        eng = Engine.objects.create(name='FutureLLM', protocol=Engine.PROTOCOL_UCI)
+        self.assertEqual(eng.tags, [])
+        self.assertEqual(eng.tag_items, [])
+
+        form = EngineAdminForm(
+            data={'name': 'FutureLLM', 'slug': eng.slug, 'protocol': 'uci', 'options': '{}', 'platforms': '[]', 'artifacts': '{}', 'tags': [Engine.TAG_MAJOR_LLM, Engine.TAG_NOT_SELFGEN], 'active': 'on'},
+            instance=eng,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        eng = form.save()
+        self.assertEqual(eng.tags, ['major-llm', 'not-selfgen'])
+        self.assertEqual([t['label'] for t in eng.tag_items], ['Major LLM', 'Not Selfgen'])
+
+        rlist = RatingList.objects.create(name='Tag Test', slug='tag-test', is_default=False)
+        RatingEntry.objects.create(
+            rating_list=rlist, engine=eng, rank=1, rating=2500.0, error=20.0,
+            points=5.0, played=10, pct=50.0, wins=5, draws=0, losses=5,
+        )
+
+        payload = serialize_rating_list_json(rlist)
+        self.assertEqual(payload['engines'][0]['tags'], ['major-llm', 'not-selfgen'])
+
+        resp = self.client.get(reverse('csrl:list', args=[rlist.slug]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Major LLM')
+        self.assertContains(resp, 'Not Selfgen')
+        self.assertContains(resp, 'badge-tag-major-llm')
+        self.assertContains(resp, 'badge-tag-not-selfgen')
+
+        resp_eng = self.client.get(reverse('csrl:engine', args=[rlist.slug, eng.slug]))
+        self.assertEqual(resp_eng.status_code, 200)
+        self.assertContains(resp_eng, 'Major LLM')
+        self.assertContains(resp_eng, 'Not Selfgen')

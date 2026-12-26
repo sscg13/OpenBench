@@ -313,6 +313,7 @@ def serialize_rating_list_json(rating_list):
             'name': e.engine.name,
             'slug': e.engine.slug,
             'family': e.engine.family.name if e.engine.family else None,
+            'tags': list(e.engine.tags or []),
             'rating': e.rating,
             'error': e.error,
             'points': e.points,

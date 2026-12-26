@@ -46,6 +46,18 @@ class Engine(models.Model):
         (PROTOCOL_XBOARD, 'XBoard / CECP'),
     ]
 
+    TAG_MAJOR_LLM = 'major-llm'
+    TAG_NOT_SELFGEN = 'not-selfgen'
+    TAG_CHOICES = [
+        (TAG_MAJOR_LLM, 'Major LLM'),
+        (TAG_NOT_SELFGEN, 'Not Selfgen'),
+    ]
+    TAG_LABELS = dict(TAG_CHOICES)
+    TAG_DESCRIPTIONS = {
+        TAG_MAJOR_LLM: 'Significant portion of engine design or code was produced by an LLM.',
+        TAG_NOT_SELFGEN: 'Evaluation/weights were trained on data not solely generated via self-play.',
+    }
+
     family = models.ForeignKey(
         EngineFamily, null=True, blank=True, on_delete=models.SET_NULL, related_name='engines'
     )
@@ -65,6 +77,8 @@ class Engine(models.Model):
     #   "files":   [{"url": "...", "sha256": "...", "name": "net.nnue"}]
     # }
     artifacts = models.JSONField(default=dict, blank=True)
+    # Optional COPE-style metadata tags, e.g. ["major-llm", "not-selfgen"]
+    tags = models.JSONField(default=list, blank=True)
     active = models.BooleanField(default=True)
     release_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
@@ -77,6 +91,17 @@ class Engine(models.Model):
         if not self.slug:
             self.slug = unique_slug(Engine, self.name, self.pk)
         super().save(*args, **kwargs)
+
+    @property
+    def tag_items(self):
+        return [
+            {
+                'key': t,
+                'label': self.TAG_LABELS.get(t, t),
+                'description': self.TAG_DESCRIPTIONS.get(t, ''),
+            }
+            for t in (self.tags or [])
+        ]
 
     def supports_platform(self, platform_name):
         if not self.platforms:

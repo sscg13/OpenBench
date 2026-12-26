@@ -4,7 +4,12 @@
 
 {% block content %}
 <p class="subtitle"><a href="{% url 'csrl:list' rlist.slug %}">&larr; Back to {{ rlist.name }}</a></p>
-<h1>{% if entry %}#{{ entry.rank }} {% endif %}{{ engine.name }}</h1>
+<h1>
+    {% if entry %}#{{ entry.rank }} {% endif %}{{ engine.name }}
+    {% for t in engine.tag_items %}
+        <span class="badge badge-tag badge-tag-{{ t.key }}" title="{{ t.description }}">{{ t.label }}</span>
+    {% endfor %}
+</h1>
 <p class="subtitle">
     Protocol: <span class="badge badge-proto">{{ engine.protocol }}</span>
     {% if engine.family %}

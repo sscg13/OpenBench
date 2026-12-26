@@ -81,12 +81,37 @@ class EngineFamilyAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('name',)}
 
 
+class EngineAdminForm(forms.ModelForm):
+    tags = forms.MultipleChoiceField(
+        choices=Engine.TAG_CHOICES,
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        help_text='Optional COPE-style metadata tags shown alongside the engine name.',
+    )
+
+    class Meta:
+        model = Engine
+        fields = '__all__'
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk and self.instance.tags:
+            self.initial['tags'] = list(self.instance.tags)
+
+
 @admin.register(Engine)
 class EngineAdmin(admin.ModelAdmin):
-    list_display = ('name', 'family', 'protocol', 'platforms', 'active', 'release_date')
+    form = EngineAdminForm
+    list_display = ('name', 'family', 'protocol', 'tags_display', 'platforms', 'active', 'release_date')
     list_filter = ('protocol', 'active', 'family')
     search_fields = ('name', 'family__name')
     prepopulated_fields = {'slug': ('name',)}
+
+    @admin.display(description='Tags')
+    def tags_display(self, obj):
+        if not obj.tags:
+            return ''
+        return ', '.join(Engine.TAG_LABELS.get(t, t) for t in obj.tags)
 
 
 @admin.register(RatingList)

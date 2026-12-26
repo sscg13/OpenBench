@@ -28,7 +28,12 @@
             {% for e in entries %}
             <tr>
                 <td class="mono muted">#{{ e.rank }}</td>
-                <td class="left"><a href="{% url 'csrl:engine' rlist.slug e.engine.slug %}">{{ e.engine.name }}</a></td>
+                <td class="left">
+                    <a href="{% url 'csrl:engine' rlist.slug e.engine.slug %}">{{ e.engine.name }}</a>
+                    {% for t in e.engine.tag_items %}
+                        <span class="badge badge-tag badge-tag-{{ t.key }}" title="{{ t.description }}">{{ t.label }}</span>
+                    {% endfor %}
+                </td>
                 <td class="mono"><strong>{{ e.rating|floatformat:1 }}</strong></td>
                 <td class="mono muted">{% if e.error is not None %}±{{ e.error|floatformat:1 }}{% else %}----{% endif %}</td>
                 <td class="mono muted">+{{ e.wins }} ={{ e.draws }} -{{ e.losses }}</td>
