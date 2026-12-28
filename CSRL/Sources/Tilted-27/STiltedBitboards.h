@@ -217,7 +217,14 @@ class Bitboards{
 
         bool isChecked(bool);
         bool kingBare();
-        static Bitboard hqRookAttack(int&, Bitboard);
+        static Bitboard hqRookAttack(int, Bitboard);
+        static inline Bitboard rookAttack(int sq, Bitboard occ){
+#ifdef __BMI2__
+            return RookBoards[RookOffset[sq] + _pext_u64(occ, RookMasks[sq])];
+#else
+            return hqRookAttack(sq, occ);
+#endif
+        }
         bool ownKingBare();
 
         bool getSide();

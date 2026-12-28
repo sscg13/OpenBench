@@ -20,8 +20,8 @@ SOURCES_BLACK_MAGIC := src/attacks/black_magic/attacks.cpp
 
 SUFFIX :=
 
-ifeq ($(origin CXX),default)
-    CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+ifneq ($(origin CXX),command line)
+    CXX := clang++
 endif
 CXXFLAGS := -std=c++20 -O3 -flto -DNDEBUG -DOJ_NETWORK_FILE=\"$(EVALFILE)\" -DOJ_VERSION=$(VERSION)
 

@@ -17,6 +17,7 @@ Bitboards::Bitboards(){
 }
 
 void Bitboards::initRookTable(){
+#ifdef __BMI2__
     int pos = 0;
     Bitboard cons;
 
@@ -30,6 +31,7 @@ void Bitboards::initRookTable(){
             pos++;
         }
     }
+#endif
 }
 
 void Bitboards::printAsBitboard(Bitboard board){
@@ -100,7 +102,7 @@ bool Bitboards::isChecked(bool sd){  // checks if the opposing side is left in c
     //std::cout << "kingSquare: ksq\n";
     inc = llt[0][ksq] & pieces[0] & sides[!sd];
 
-    Bitboard rookSet = RookBoards[RookOffset[ksq] + _pext_u64((sides[0] | sides[1]), RookMasks[ksq])];
+    Bitboard rookSet = rookAttack(ksq, sides[0] | sides[1]);
     inc |= rookSet & pieces[1] & sides[!sd];
     inc |= llt[2][ksq] & pieces[2] & sides[!sd];
     inc |= llt[3][ksq] & pieces[3] & sides[!sd];
@@ -139,7 +141,8 @@ void Bitboards::printAllBitboards(){
     std::cout << "toMove: " << toMove << "\n\n";
 }
 
-Bitboard Bitboards::hqRookAttack(int& sq, Bitboard occ){
+Bitboard Bitboards::hqRookAttack(int sq, Bitboard occ){
+    occ |= (1ULL << sq);
     Bitboard forward = occ & (0x0101010101010101ULL << (sq & 7));
     Bitboard reverse = __builtin_bswap64(forward);
 
@@ -359,7 +362,7 @@ int Position::fullMoveGen(int ply, bool cpex){
     pcs = sides[toMove] & pieces[1];
     while (pcs){ //for each rook
         f = __builtin_ctzll(pcs); //get starting square
-        Bitboard rtb = RookBoards[RookOffset[f] + _pext_u64(occ, RookMasks[f])]; //get attack board
+        Bitboard rtb = rookAttack(f, occ); //get attack board
         //Bitboard rtb = hqRookAttack(f, occ);
         xset = rtb & sides[!toMove]; //get captures first
         mvst = !cpex * ((rtb & ~sides[toMove]) ^ xset); //non captures

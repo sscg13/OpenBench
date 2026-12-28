@@ -18,8 +18,8 @@ SOURCES_BLACK_MAGIC := src/attacks/black_magic/attacks.cpp
 
 SUFFIX :=
 
-ifeq ($(origin CXX),default)
-    CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
+ifneq ($(origin CXX),command line)
+    CXX := clang++
 endif
 # silence warning for fathom
 CXXFLAGS := -std=c++20 -O3 -flto -DNDEBUG -DSPJ_NETWORK_FILE=\"$(EVALFILE)\" -DSPJ_VERSION=$(VERSION) -D_SILENCE_CXX20_ATOMIC_INIT_DEPRECATION_WARNING

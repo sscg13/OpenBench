@@ -5,7 +5,7 @@ ifeq ($(OS),Windows_NT)
 	endif
 else
 	EXE ?= Prolix-112223
-	ifeq ($(origin CXX),default)
+	ifneq ($(origin CXX),command line)
 		CXX := $(shell command -v clang++ >/dev/null 2>&1 && echo clang++ || echo g++)
 	endif
 endif

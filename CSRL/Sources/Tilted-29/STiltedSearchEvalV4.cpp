@@ -84,7 +84,7 @@ void Position::beginAttacks(bool sd){
     atktbl[sd][0] = atktbl[sd][1]; //carry over
     while (pcs){ 
         f = __builtin_ctzll(pcs); //or attacks
-        atktbl[sd][0] |= RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+        atktbl[sd][0] |= rookAttack(f, sides[0] | sides[1]);
         pcs ^= (1ULL << f);
     }
 
@@ -117,7 +117,7 @@ void Position::beginMobility(bool sd){
     pcs = sides[sd] & pieces[1];
     while (pcs){
         f = __builtin_ctzll(pcs);
-        Bitboard rtb = RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+        Bitboard rtb = rookAttack(f, sides[0] | sides[1]);
 
         sfst = rtb & ~(atktbl[!sd][1] | sides[sd]);
         scnt = __builtin_popcountll(sfst);
@@ -149,7 +149,7 @@ int* Position::availableMobs(){
         while (pcs){ //for each white piece
             f = __builtin_ctzll(pcs); //get bit and moveset
             if (pp == 1){ //if rook
-                mvst = RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+                mvst = rookAttack(f, sides[0] | sides[1]);
             } else {
                 mvst = llt[pp][f];
             }
@@ -178,7 +178,7 @@ int* Position::availableMobs(){
         while (pcs){ //for each white piece
             f = __builtin_ctzll(pcs); //get bit and moveset
             if (pp == 1){ //if rook
-                mvst = RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+                mvst = rookAttack(f, sides[0] | sides[1]);
             } else {
                 mvst = llt[pp][f];
             }
@@ -415,7 +415,7 @@ bool Engine::see(Move mv){
         attl[1] |= (__builtin_popcountll(rl & sides[1]) << (i << 2));
     }
     
-    Bitboard rlkp = RookBoards[RookOffset[edsq] + _pext_u64(occ, RookMasks[edsq])] & pieces[1]; //rook-look up
+    Bitboard rlkp = rookAttack(edsq, occ) & pieces[1]; //rook-look up
     attl[0] |= (__builtin_popcountll(rlkp & sides[0]) << 4);
     attl[1] |= (__builtin_popcountll(rlkp & sides[1]) << 4);
 
@@ -466,7 +466,7 @@ bool Engine::see(Move mv){
             pieces[1] ^= rpop; // remove from rook bitboard
             occ ^= rpop; // and occupancy bitboard
             //find other rook attackers without the attacking rook
-            rlkp = RookBoards[RookOffset[edsq] + _pext_u64(occ, RookMasks[edsq])] & pieces[1];
+            rlkp = rookAttack(edsq, occ) & pieces[1];
 
             // input re-calculated rook count
             attl[0] &= 0xFFFFFF0FU;

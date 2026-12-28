@@ -84,7 +84,7 @@ void Position::beginAttacks(bool sd){
     atktbl[sd][0] = atktbl[sd][1]; //carry over
     while (pcs){ 
         f = __builtin_ctzll(pcs); //or attacks
-        atktbl[sd][0] |= RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+        atktbl[sd][0] |= rookAttack(f, sides[0] | sides[1]);
         pcs ^= (1ULL << f);
     }
 
@@ -117,7 +117,7 @@ void Position::beginMobility(bool sd){
     pcs = sides[sd] & pieces[1];
     while (pcs){
         f = __builtin_ctzll(pcs);
-        Bitboard rtb = RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+        Bitboard rtb = rookAttack(f, sides[0] | sides[1]);
 
         sfst = rtb & ~(atktbl[!sd][1] | sides[sd]);
         scnt = __builtin_popcountll(sfst);
@@ -149,7 +149,7 @@ int* Position::availableMobs(){
         while (pcs){ //for each white piece
             f = __builtin_ctzll(pcs); //get bit and moveset
             if (pp == 1){ //if rook
-                mvst = RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+                mvst = rookAttack(f, sides[0] | sides[1]);
             } else {
                 mvst = llt[pp][f];
             }
@@ -178,7 +178,7 @@ int* Position::availableMobs(){
         while (pcs){ //for each white piece
             f = __builtin_ctzll(pcs); //get bit and moveset
             if (pp == 1){ //if rook
-                mvst = RookBoards[RookOffset[f] + _pext_u64(sides[0] | sides[1], RookMasks[f])];
+                mvst = rookAttack(f, sides[0] | sides[1]);
             } else {
                 mvst = llt[pp][f];
             }
